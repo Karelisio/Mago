@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WidgetModelTest {
@@ -126,7 +127,15 @@ class WidgetModelTest {
         val b = "6f1c1f0e-0c4b-4c55-9d5e-2b8f3f6c9a02"
         assertEquals(stableItemId(a), stableItemId(a))
         assertNotEquals(stableItemId(a), stableItemId(b))
-        assertEquals("pas-un-uuid".hashCode().toLong(), stableItemId("pas-un-uuid"))
+        assertEquals("pas-un-uuid".hashCode().toLong() and Long.MAX_VALUE, stableItemId("pas-un-uuid"))
+    }
+
+    @Test
+    fun stableItemIdNeverInGlanceReservedRange() {
+        repeat(5000) {
+            assertTrue(stableItemId(java.util.UUID.randomUUID().toString()) >= 0)
+        }
+        assertTrue(stableItemId("x") >= 0)
     }
 
     @Test

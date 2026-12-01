@@ -86,11 +86,17 @@ fun hiddenLabel(remaining: Int, shown: Int): String? {
     return "+ ${plural(hidden, "autre")} dans l’appli"
 }
 
-/** Identifiant stable (Long) d'une ligne de LazyColumn, à partir de l'id (UUID) de l'article. */
-fun stableItemId(id: String): Long =
-    try {
+/**
+ * Identifiant stable (Long) d'une ligne de LazyColumn, à partir de l'id (UUID) de l'article.
+ * Toujours >= 0 : Glance refuse les ids < -2^62 (réservés) et plante tout le widget
+ * (« Impossible d'afficher le contenu »). Les lignes spéciales utilisent des ids négatifs proches de 0.
+ */
+fun stableItemId(id: String): Long {
+    val raw = try {
         val uuid = UUID.fromString(id)
         uuid.mostSignificantBits xor uuid.leastSignificantBits
     } catch (_: IllegalArgumentException) {
         id.hashCode().toLong()
     }
+    return raw and Long.MAX_VALUE
+}
