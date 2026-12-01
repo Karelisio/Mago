@@ -8,9 +8,14 @@ import com.karelisio.mago.data.legacy.CapacitorMigration
 import com.karelisio.mago.data.prefs.PrefsStore
 import com.karelisio.mago.data.prefs.SessionStore
 import com.karelisio.mago.data.repo.MagoRepository
+import com.karelisio.mago.data.sync.NetworkMonitor
 import com.karelisio.mago.data.sync.SyncManager
 import com.karelisio.mago.data.sync.SyncQueue
+import com.karelisio.mago.data.sync.SyncScheduler
 import com.karelisio.mago.data.sync.SyncTriggers
+import com.karelisio.mago.push.PushTokenManager
+import com.karelisio.mago.push.fetchFcmToken
+import com.karelisio.mago.push.isFirebaseReady
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,8 +42,11 @@ class AppContainer(context: Context) {
             flushSync = { syncManager.flush() },
             wipeData = { withContext(Dispatchers.IO) { database.clearAllTables() } }
         ).also { store ->
-            // Quitter le foyer : préférences liées au foyer effacées aussi.
+            // Quitter le foyer : préférences liées au foyer effacées aussi,
+            // syncs planifiées annulées, jeton FCM à renvoyer au prochain appairage.
             store.addWipeListener { prefsStore.clearHouseholdPrefs() }
+            store.addWipeListener { syncScheduler.cancelAll() }
+            store.addWipeListener { pushTokens.clearSent() }
         }
     }
 
@@ -58,13 +66,20 @@ class AppContainer(context: Context) {
 
     val syncQueue: SyncQueue by lazy { SyncQueue(database.queueDao(), database.transactionRunner) }
 
+    val networkMonitor: NetworkMonitor by lazy { NetworkMonitor(appContext) }
+
+    /** Syncs WorkManager : retour du réseau, push FCM. */
+    val syncScheduler: SyncScheduler by lazy { SyncScheduler(appContext) }
+
     val syncManager: SyncManager by lazy {
         SyncManager(
             db = database,
             queue = syncQueue,
             api = apiClient,
             scope = appScope,
-            sessionKey = { sessionStore.session.value?.token }
+            sessionKey = { sessionStore.session.value?.token },
+            online = networkMonitor.online,
+            scheduleOnNetwork = { syncScheduler.scheduleOnNetwork() }
         )
     }
 
@@ -73,19 +88,36 @@ class AppContainer(context: Context) {
             db = database,
             queue = syncQueue,
             memberId = { sessionStore.session.value?.memberId },
-            requestSync = syncManager::requestSync
+            requestSync = syncManager::requestSyncAfterLocalChange
         )
     }
 
-    /** Sync au lancement, au retour au premier plan et toutes les 60 s appli visible. */
+    /** Sync au lancement, au retour au premier plan, au retour du réseau et toutes les 60 s appli visible. */
     val syncTriggers: SyncTriggers by lazy {
         SyncTriggers(
             flush = { syncManager.flush() },
-            sessionKey = sessionStore.session.map { it?.token }
+            sessionKey = sessionStore.session.map { it?.token },
+            online = networkMonitor.online
+        )
+    }
+
+    /** Jeton FCM → Worker (push "sync"). */
+    val pushTokens: PushTokenManager by lazy {
+        PushTokenManager(
+            prefs = appContext.getSharedPreferences(PushTokenManager.PREFS_NAME, Context.MODE_PRIVATE),
+            session = sessionStore.session,
+            scope = appScope,
+            firebaseReady = { isFirebaseReady(appContext) },
+            fetchToken = { fetchFcmToken() },
+            sendToken = { apiClient.putFcmToken(it) }
         )
     }
 
     val capacitorMigration: CapacitorMigration by lazy {
-        CapacitorMigration(appContext, sessionStore, syncQueue, database)
+        CapacitorMigration(
+            appContext, sessionStore, syncQueue, database,
+            // Session reprise : jeton FCM toujours renvoyé une fois.
+            onSessionRestored = { pushTokens.clearSent() }
+        )
     }
 }

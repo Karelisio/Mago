@@ -26,5 +26,7 @@ class MagoApp : Application() {
             }
         }
         container.syncTriggers.start(ProcessLifecycleOwner.get())
+        // Jeton FCM envoyé au Worker si besoin (démarrage appairé, puis à chaque appairage).
+        container.pushTokens.start()
     }
 }

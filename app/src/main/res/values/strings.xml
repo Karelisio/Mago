@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Mago</string>
+    <string name="sync_channel_name">Synchronisation</string>
+    <string name="sync_channel_description">Synchronisation des listes en arrière-plan (Android 11 et plus ancien)</string>
+    <string name="sync_notification_text">Synchronisation des listes…</string>
 </resources>

@@ -19,7 +19,8 @@ class CapacitorMigration(
     context: Context,
     private val sessionStore: SessionStore,
     private val queue: SyncQueue,
-    private val db: MagoDatabase
+    private val db: MagoDatabase,
+    private val onSessionRestored: () -> Unit = {}
 ) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -29,7 +30,9 @@ class CapacitorMigration(
     suspend fun run() {
         if (!hasLegacyData()) return
 
-        parseLegacyDevice(prefs.getString(KEY_DEVICE, null))?.let(sessionStore::restoreFromCapacitor)
+        val restored = parseLegacyDevice(prefs.getString(KEY_DEVICE, null))
+            ?.let(sessionStore::restoreFromCapacitor) == true
+        if (restored) onSessionRestored()
 
         // Sans session, ces écritures partiraient plus tard vers un autre foyer :
         // on ne les reprend que pour l'appareil appairé.
