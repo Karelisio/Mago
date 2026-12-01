@@ -24,5 +24,3 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# Export de migration Supabase → D1 (données personnelles)
-migration/
