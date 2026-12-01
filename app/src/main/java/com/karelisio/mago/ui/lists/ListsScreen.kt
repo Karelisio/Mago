@@ -31,6 +31,10 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import com.karelisio.mago.ui.LocalAppContainer
+import com.karelisio.mago.ui.components.rememberPermissionStatus
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
@@ -79,6 +83,27 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 
 const val UNTYPED_SECTION_TITLE = "Sans type"
 
+/**
+ * Icône Réglages, avec une pastille si une autorisation importante manque
+ * (optimisation batterie) ou si une mise à jour est disponible.
+ */
+@Composable
+private fun SettingsButton(onClick: () -> Unit) {
+    val permissions = rememberPermissionStatus()
+    val update by LocalAppContainer.current.updateManager.available.collectAsStateWithLifecycle()
+    val attention = permissions.needsAttention || update != null
+    val label = when {
+        update != null -> "Réglages (mise à jour disponible)"
+        attention -> "Réglages (autorisation à vérifier)"
+        else -> "Réglages"
+    }
+    IconButton(onClick = onClick) {
+        BadgedBox(badge = { if (attention) Badge() }) {
+            Icon(Icons.Rounded.Settings, contentDescription = label)
+        }
+    }
+}
+
 /** Écran d'accueil : listes du foyer groupées par type. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -106,9 +131,7 @@ fun ListsScreen(onOpenList: (String) -> Unit, onOpenSettings: () -> Unit) {
                 subtitle = { Text("Mes listes") },
                 actions = {
                     SyncIndicator(state.syncStatus, state.pending, onClick = viewModel::syncNow)
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "Réglages")
-                    }
+                    SettingsButton(onClick = onOpenSettings)
                 },
                 scrollBehavior = scrollBehavior
             )

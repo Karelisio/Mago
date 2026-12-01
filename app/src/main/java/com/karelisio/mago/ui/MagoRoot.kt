@@ -4,22 +4,45 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.karelisio.mago.ui.navigation.MagoNavHost
+import com.karelisio.mago.ui.onboarding.OnboardingScreen
+import com.karelisio.mago.ui.onboarding.RootScreen
+import com.karelisio.mago.ui.onboarding.rootScreen
 import com.karelisio.mago.ui.pairing.PairingScreen
+import com.karelisio.mago.ui.update.UpdateHost
 
-/** Appairage tant qu'aucune session n'est enregistrée, sinon l'appli (listes, réglages). */
+/**
+ * Onboarding (installation neuve seulement), puis appairage tant qu'aucune
+ * session n'est enregistrée, sinon l'appli (listes, réglages). Les mises à
+ * jour sont vérifiées dans tous les cas.
+ */
 @Composable
 fun MagoRoot() {
-    val sessionStore = LocalAppContainer.current.sessionStore
-    val session by sessionStore.session.collectAsStateWithLifecycle()
-    AnimatedContent(
-        targetState = session != null,
-        transitionSpec = { fadeIn() togetherWith fadeOut() },
-        label = "root"
-    ) { paired ->
-        if (paired) MagoNavHost() else PairingScreen()
+    val container = LocalAppContainer.current
+    val session by container.sessionStore.session.collectAsStateWithLifecycle()
+    val onboardingDone by container.prefsStore.onboardingDone.collectAsStateWithLifecycle()
+    // Fixé au démarrage : la reprise Capacitor a lieu dans MagoApp.onCreate.
+    val migrated = remember { container.sessionStore.migratedFromCapacitor }
+    val screen = rootScreen(hasSession = session != null, migratedFromCapacitor = migrated, onboardingDone = onboardingDone)
+    Box(Modifier.fillMaxSize()) {
+        AnimatedContent(
+            targetState = screen,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "root"
+        ) { target ->
+            when (target) {
+                RootScreen.ONBOARDING -> OnboardingScreen(onDone = container.prefsStore::setOnboardingDone)
+                RootScreen.PAIRING -> PairingScreen()
+                RootScreen.APP -> MagoNavHost()
+            }
+        }
+        UpdateHost(showPrompt = screen != RootScreen.ONBOARDING)
     }
 }

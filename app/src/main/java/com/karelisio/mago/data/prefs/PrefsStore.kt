@@ -14,8 +14,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * dès la première frame (pas de flash clair → sombre).
  *
  * Les préférences liées au foyer ([clearHouseholdPrefs]) sont effacées en
- * quittant le foyer ; le thème, « Importer sans confirmer » et les empreintes
- * des imports déjà traités restent.
+ * quittant le foyer ; le thème, « Importer sans confirmer », les empreintes
+ * des imports déjà traités, l'onboarding et l'état des mises à jour restent.
  */
 class PrefsStore(private val prefs: SharedPreferences) : HandledLinkStore {
 
@@ -39,6 +39,36 @@ class PrefsStore(private val prefs: SharedPreferences) : HandledLinkStore {
     private val _lastItemCategory = MutableStateFlow(prefs.getString(KEY_LAST_ITEM_CATEGORY, null))
     /** Dernière catégorie choisie dans la saisie rapide (null = aucune). */
     val lastItemCategory: StateFlow<String?> = _lastItemCategory.asStateFlow()
+
+    private val _onboardingDone = MutableStateFlow(prefs.getBoolean(KEY_ONBOARDING_DONE, false))
+    /** Onboarding (installation neuve) déjà terminé ou passé. */
+    val onboardingDone: StateFlow<Boolean> = _onboardingDone.asStateFlow()
+
+    fun setOnboardingDone() {
+        prefs.edit { putBoolean(KEY_ONBOARDING_DONE, true) }
+        _onboardingDone.value = true
+    }
+
+    // --- Mises à jour in-app ------------------------------------------------
+
+    /** Dernière vérification automatique (ms epoch, 0 = jamais). */
+    var lastUpdateCheckAt: Long
+        get() = prefs.getLong(KEY_UPDATE_CHECK_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_UPDATE_CHECK_AT, value) }
+
+    /** Version remise à plus tard (« Plus tard ») et quand. */
+    val ignoredUpdateTag: String? get() = prefs.getString(KEY_UPDATE_IGNORED_TAG, null)
+    val ignoredUpdateAt: Long get() = prefs.getLong(KEY_UPDATE_IGNORED_AT, 0L)
+
+    fun setIgnoredUpdate(tag: String, at: Long) = prefs.edit {
+        putString(KEY_UPDATE_IGNORED_TAG, tag)
+        putLong(KEY_UPDATE_IGNORED_AT, at)
+    }
+
+    /** Dernière mise à jour trouvée (JSON de `UpdateInfo`), gardée entre deux lancements. */
+    var availableUpdateJson: String?
+        get() = prefs.getString(KEY_UPDATE_AVAILABLE, null)
+        set(value) = prefs.edit { if (value == null) remove(KEY_UPDATE_AVAILABLE) else putString(KEY_UPDATE_AVAILABLE, value) }
 
     fun setTheme(mode: ThemeMode) {
         prefs.edit { putString(KEY_THEME, mode.name) }
@@ -93,5 +123,10 @@ class PrefsStore(private val prefs: SharedPreferences) : HandledLinkStore {
         private const val KEY_LAST_LIST_TYPE = "last_list_type"
         private const val KEY_LAST_ITEM_CATEGORY = "last_item_category"
         private const val KEY_HANDLED_LINKS = "handled_import_links_v1"
+        private const val KEY_ONBOARDING_DONE = "onboarding_done"
+        private const val KEY_UPDATE_CHECK_AT = "update_check_at"
+        private const val KEY_UPDATE_IGNORED_TAG = "update_ignored_tag"
+        private const val KEY_UPDATE_IGNORED_AT = "update_ignored_at"
+        private const val KEY_UPDATE_AVAILABLE = "update_available_json"
     }
 }

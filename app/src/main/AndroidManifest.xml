@@ -12,6 +12,13 @@
         android:name="android.permission.POST_NOTIFICATIONS"
         tools:node="remove" />
 
+    <!-- Visibilité des paquets (Android 11+) : gestionnaires de démarrage
+         Honor/Huawei ouverts depuis l'onboarding et Réglages > Autorisations. -->
+    <queries>
+        <package android:name="com.hihonor.systemmanager" />
+        <package android:name="com.huawei.systemmanager" />
+    </queries>
+
     <application
         android:name=".MagoApp"
         android:allowBackup="false"
@@ -70,5 +77,11 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/mago_widget_info" />
         </receiver>
+
+        <!-- Résultat des sessions PackageInstaller (mise à jour in-app) :
+             atteint seulement par le PendingIntent de l'appli. -->
+        <receiver
+            android:name=".update.UpdateInstallReceiver"
+            android:exported="false" />
     </application>
 </manifest>

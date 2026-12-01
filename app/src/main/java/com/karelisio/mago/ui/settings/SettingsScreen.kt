@@ -76,13 +76,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.karelisio.mago.BuildConfig
 import com.karelisio.mago.data.model.Category
 import com.karelisio.mago.data.model.CategoryKind
 import com.karelisio.mago.data.model.SyncErrorEntity
 import com.karelisio.mago.ui.components.CollectMessages
 import com.karelisio.mago.ui.components.MagoSnackbarHost
 import com.karelisio.mago.ui.components.SwitchRow
+import com.karelisio.mago.ui.components.rememberPermissionStatus
 import com.karelisio.mago.ui.components.ConfirmDialog
 import com.karelisio.mago.ui.formatLogDate
 import com.karelisio.mago.ui.magoViewModel
@@ -90,7 +90,10 @@ import com.karelisio.mago.ui.modifications
 import com.karelisio.mago.ui.plural
 import com.karelisio.mago.ui.theme.ThemeMode
 
-/** Réglages : thème, catégories, import, widget, foyer, synchronisation, quitter le foyer. */
+/**
+ * Réglages : thème, widget, import, synchronisation, types et catégories,
+ * foyer, autorisations système, mise à jour, quitter le foyer.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
@@ -108,6 +111,8 @@ fun SettingsScreen(onBack: () -> Unit) {
     val importAutoConfirm by viewModel.importAutoConfirm.collectAsStateWithLifecycle()
     val widgetLists by viewModel.widgetLists.collectAsStateWithLifecycle()
     val widgetListId by viewModel.widgetListId.collectAsStateWithLifecycle()
+    val updateCheck by viewModel.updateCheck.collectAsStateWithLifecycle()
+    val permissions = rememberPermissionStatus()
     val snackbarHostState = remember { SnackbarHostState() }
     CollectMessages(viewModel.messages, snackbarHostState)
 
@@ -140,9 +145,40 @@ fun SettingsScreen(onBack: () -> Unit) {
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            SettingsSection("Apparence") {
-                Text("Thème", style = MaterialTheme.typography.titleMedium)
+            SettingsSection("Thème") {
                 ThemePicker(theme, viewModel::setTheme)
+            }
+
+            SettingsSection("Widget") {
+                WidgetListPicker(
+                    lists = widgetLists,
+                    selectedId = widgetListId,
+                    onSelect = viewModel::setWidgetListId
+                )
+            }
+
+            SettingsSection("Import") {
+                Text(
+                    "Les articles envoyés par une autre appli (ex. Mijote) arrivent sur un écran de confirmation : liste cible, articles à garder, fusion.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                SwitchRow(
+                    icon = Icons.Rounded.Download,
+                    title = "Importer sans confirmer",
+                    subtitle = "Ajoute directement à la liste proposée, sans écran de confirmation. « Annuler » reste possible quelques secondes.",
+                    checked = importAutoConfirm,
+                    onCheckedChange = viewModel::setImportAutoConfirm
+                )
+            }
+
+            SettingsSection("Synchronisation") {
+                SyncSettings(
+                    pending = pending,
+                    errors = syncErrors,
+                    onReset = { confirmReset = true },
+                    onClearErrors = viewModel::clearErrors
+                )
             }
 
             SettingsSection("Types de liste") {
@@ -166,29 +202,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                     onAdd = { name, onAdded -> viewModel.addCategory(CategoryKind.ITEM, name, onAdded) },
                     onInput = { viewModel.clearCategoryError(CategoryKind.ITEM) },
                     onDelete = { categoryToDelete = CategoryKind.ITEM to it }
-                )
-            }
-
-            SettingsSection("Import") {
-                Text(
-                    "Les articles envoyés par une autre appli (ex. Mijote) arrivent sur un écran de confirmation : liste cible, articles à garder, fusion.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                SwitchRow(
-                    icon = Icons.Rounded.Download,
-                    title = "Importer sans confirmer",
-                    subtitle = "Ajoute directement à la liste proposée, sans écran de confirmation. « Annuler » reste possible quelques secondes.",
-                    checked = importAutoConfirm,
-                    onCheckedChange = viewModel::setImportAutoConfirm
-                )
-            }
-
-            SettingsSection("Widget") {
-                WidgetListPicker(
-                    lists = widgetLists,
-                    selectedId = widgetListId,
-                    onSelect = viewModel::setWidgetListId
                 )
             }
 
@@ -224,12 +237,17 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
 
-            SettingsSection("Synchronisation") {
-                SyncSettings(
-                    pending = pending,
-                    errors = syncErrors,
-                    onReset = { confirmReset = true },
-                    onClearErrors = viewModel::clearErrors
+            SettingsSection("Autorisations") {
+                PermissionSettings(permissions)
+            }
+
+            SettingsSection("Mise à jour") {
+                UpdateSettings(
+                    version = viewModel.currentVersion,
+                    autoCheck = viewModel.autoUpdateCheck,
+                    state = updateCheck,
+                    onCheck = viewModel::checkForUpdate,
+                    onShow = viewModel::showUpdate
                 )
             }
 
@@ -260,15 +278,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                 }
             }
-
-            Text(
-                "Mago ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .padding(top = 16.dp)
-            )
         }
     }
 

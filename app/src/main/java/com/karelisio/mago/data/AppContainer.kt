@@ -18,6 +18,10 @@ import com.karelisio.mago.importer.ImportCoordinator
 import com.karelisio.mago.push.PushTokenManager
 import com.karelisio.mago.push.fetchFcmToken
 import com.karelisio.mago.push.isFirebaseReady
+import com.karelisio.mago.update.ApkDownloader
+import com.karelisio.mago.update.ApkInstaller
+import com.karelisio.mago.update.UpdateChecker
+import com.karelisio.mago.update.UpdateManager
 import com.karelisio.mago.widget.ListOpenRequests
 import com.karelisio.mago.widget.WidgetData
 import com.karelisio.mago.widget.WidgetUpdater
@@ -27,6 +31,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * DI manuelle : dépendances de l'app, créées à la demande. Accès :
@@ -145,6 +150,20 @@ class AppContainer(context: Context) {
             appContext, sessionStore, syncQueue, database,
             // Session reprise : jeton FCM toujours renvoyé une fois.
             onSessionRestored = { pushTokens.clearSent() }
+        )
+    }
+
+    /** Mises à jour in-app (releases GitHub, PackageInstaller). */
+    val updateManager: UpdateManager by lazy {
+        val http = UpdateChecker.httpClient()
+        UpdateManager(
+            context = appContext,
+            prefs = prefsStore,
+            checker = UpdateChecker(BuildConfig.GITHUB_REPO, http),
+            downloader = ApkDownloader(http, File(appContext.cacheDir, "updates")),
+            installer = ApkInstaller(appContext),
+            scope = appScope,
+            currentVersion = BuildConfig.VERSION_NAME
         )
     }
 }

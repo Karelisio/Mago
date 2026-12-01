@@ -11,6 +11,7 @@ import com.karelisio.mago.data.model.SyncErrorEntity
 import com.karelisio.mago.ui.MagoViewModel
 import com.karelisio.mago.ui.theme.ThemeMode
 import com.karelisio.mago.ui.userMessage
+import com.karelisio.mago.update.UpdateCheckState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -45,6 +46,7 @@ class SettingsViewModel(private val container: AppContainer) : MagoViewModel() {
     private val syncManager = container.syncManager
     private val sessionStore = container.sessionStore
     private val prefs = container.prefsStore
+    private val updates = container.updateManager
 
     val theme: StateFlow<ThemeMode> = prefs.theme
 
@@ -157,6 +159,17 @@ class SettingsViewModel(private val container: AppContainer) : MagoViewModel() {
     fun resetQueue() = launchAction { syncManager.resetQueue() }
 
     fun clearErrors() = launchAction { syncManager.clearErrors() }
+
+    // --- Mise à jour -----------------------------------------------------
+
+    val updateCheck: StateFlow<UpdateCheckState> = updates.checkState
+    val currentVersion: String = updates.currentVersion
+    val autoUpdateCheck: Boolean = updates.autoCheckEnabled
+
+    fun checkForUpdate() = updates.checkNow()
+
+    /** Rouvre la feuille de la mise à jour trouvée. */
+    fun showUpdate() = updates.showPrompt()
 
     // --- Quitter le foyer -------------------------------------------------
 
