@@ -36,7 +36,6 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -67,6 +66,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.karelisio.mago.data.model.ListEntity
 import com.karelisio.mago.data.repo.ListSection
 import com.karelisio.mago.ui.components.CollectMessages
+import com.karelisio.mago.ui.components.MagoSnackbarHost
 import com.karelisio.mago.ui.components.ConfirmDialog
 import com.karelisio.mago.ui.components.NameDialog
 import com.karelisio.mago.ui.components.SyncIndicator
@@ -123,7 +123,7 @@ fun ListsScreen(onOpenList: (String) -> Unit, onOpenSettings: () -> Unit) {
                 )
             }
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = { MagoSnackbarHost(snackbarHostState) }
     ) { padding ->
         val pullState = rememberPullToRefreshState()
         val layoutDirection = LocalLayoutDirection.current

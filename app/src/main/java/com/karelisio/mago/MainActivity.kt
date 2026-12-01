@@ -1,5 +1,6 @@
 package com.karelisio.mago
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -23,6 +24,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val container = (application as MagoApp).container
+        // Toute livraison dans onCreate compte comme « au lancement » : c'est
+        // là qu'Android rejoue l'intent d'origine après la mort du processus.
+        handleImportIntent(intent, fromLaunch = true)
         setContent {
             val themeMode by container.prefsStore.theme.collectAsStateWithLifecycle()
             val dark = themeMode.isDark(isSystemInDarkTheme())
@@ -41,6 +45,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleImportIntent(intent, fromLaunch = false)
+    }
+
+    /** Deep link mago://import → file d'imports (les autres URL sont ignorées). */
+    private fun handleImportIntent(intent: Intent?, fromLaunch: Boolean) {
+        if (intent == null) return
+        // Relance depuis les récents : l'intent d'origine est rejoué, jamais une nouvelle demande.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val url = intent.dataString ?: return
+        (application as MagoApp).container.importCoordinator.receive(url, fromLaunch)
     }
 
     private companion object {

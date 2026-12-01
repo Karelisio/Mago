@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,7 +48,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -74,6 +74,8 @@ import com.karelisio.mago.data.model.Category
 import com.karelisio.mago.data.model.CategoryKind
 import com.karelisio.mago.data.model.SyncErrorEntity
 import com.karelisio.mago.ui.components.CollectMessages
+import com.karelisio.mago.ui.components.MagoSnackbarHost
+import com.karelisio.mago.ui.components.SwitchRow
 import com.karelisio.mago.ui.components.ConfirmDialog
 import com.karelisio.mago.ui.formatLogDate
 import com.karelisio.mago.ui.magoViewModel
@@ -81,7 +83,7 @@ import com.karelisio.mago.ui.modifications
 import com.karelisio.mago.ui.plural
 import com.karelisio.mago.ui.theme.ThemeMode
 
-/** Réglages (version de base : thème, catégories, foyer, synchronisation, quitter le foyer). */
+/** Réglages : thème, catégories, import, foyer, synchronisation, quitter le foyer. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
@@ -96,6 +98,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     val pending by viewModel.pending.collectAsStateWithLifecycle()
     val syncErrors by viewModel.syncErrors.collectAsStateWithLifecycle()
     val leave by viewModel.leave.collectAsStateWithLifecycle()
+    val importAutoConfirm by viewModel.importAutoConfirm.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     CollectMessages(viewModel.messages, snackbarHostState)
 
@@ -116,7 +119,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 scrollBehavior = scrollBehavior
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = { MagoSnackbarHost(snackbarHostState) }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -154,6 +157,21 @@ fun SettingsScreen(onBack: () -> Unit) {
                     onAdd = { name, onAdded -> viewModel.addCategory(CategoryKind.ITEM, name, onAdded) },
                     onInput = { viewModel.clearCategoryError(CategoryKind.ITEM) },
                     onDelete = { categoryToDelete = CategoryKind.ITEM to it }
+                )
+            }
+
+            SettingsSection("Import") {
+                Text(
+                    "Les articles envoyés par une autre appli (ex. Mijote) arrivent sur un écran de confirmation : liste cible, articles à garder, fusion.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                SwitchRow(
+                    icon = Icons.Rounded.Download,
+                    title = "Importer sans confirmer",
+                    subtitle = "Ajoute directement à la liste proposée, sans écran de confirmation. « Annuler » reste possible quelques secondes.",
+                    checked = importAutoConfirm,
+                    onCheckedChange = viewModel::setImportAutoConfirm
                 )
             }
 

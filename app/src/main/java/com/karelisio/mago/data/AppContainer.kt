@@ -13,6 +13,8 @@ import com.karelisio.mago.data.sync.SyncManager
 import com.karelisio.mago.data.sync.SyncQueue
 import com.karelisio.mago.data.sync.SyncScheduler
 import com.karelisio.mago.data.sync.SyncTriggers
+import com.karelisio.mago.importer.ImportApplier
+import com.karelisio.mago.importer.ImportCoordinator
 import com.karelisio.mago.push.PushTokenManager
 import com.karelisio.mago.push.fetchFcmToken
 import com.karelisio.mago.push.isFirebaseReady
@@ -112,6 +114,11 @@ class AppContainer(context: Context) {
             sendToken = { apiClient.putFcmToken(it) }
         )
     }
+
+    /** Deep links mago://import reçus (file d'attente, rejeux bloqués). */
+    val importCoordinator: ImportCoordinator by lazy { ImportCoordinator(prefsStore) }
+
+    val importApplier: ImportApplier by lazy { ImportApplier(repository, prefsStore) }
 
     val capacitorMigration: CapacitorMigration by lazy {
         CapacitorMigration(

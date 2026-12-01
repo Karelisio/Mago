@@ -78,6 +78,11 @@ class SettingsViewModel(private val container: AppContainer) : MagoViewModel() {
 
     fun setTheme(mode: ThemeMode) = prefs.setTheme(mode)
 
+    /** « Importer sans confirmer » (liens mago://import). */
+    val importAutoConfirm: StateFlow<Boolean> = prefs.importAutoConfirm
+
+    fun setImportAutoConfirm(value: Boolean) = prefs.setImportAutoConfirm(value)
+
     // --- Catégories -------------------------------------------------------
 
     /** Ajoute une catégorie ; [onAdded] vide le champ. Doublon → message sous le champ. */

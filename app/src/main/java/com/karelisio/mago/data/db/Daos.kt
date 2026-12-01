@@ -67,6 +67,10 @@ interface ItemDao {
     @Query("SELECT * FROM items WHERE list_id = :listId AND deleted_at IS NULL AND completed = 1")
     suspend fun liveCompleted(listId: String): List<ItemEntity>
 
+    /** Articles vivants d'une liste (import externe : base de la fusion). */
+    @Query("SELECT * FROM items WHERE list_id = :listId AND deleted_at IS NULL")
+    suspend fun live(listId: String): List<ItemEntity>
+
     @Upsert
     suspend fun upsert(rows: List<ItemEntity>)
 

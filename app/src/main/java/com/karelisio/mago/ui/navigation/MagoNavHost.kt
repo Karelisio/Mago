@@ -4,8 +4,13 @@ import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation.NavBackStackEntry
@@ -13,6 +18,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.karelisio.mago.ui.components.LocalAppSnackbarHostState
+import com.karelisio.mago.ui.importer.ImportHost
 import com.karelisio.mago.ui.list.ListScreen
 import com.karelisio.mago.ui.lists.ListsScreen
 import com.karelisio.mago.ui.settings.SettingsScreen
@@ -34,40 +41,47 @@ data object SettingsRoute
 @Composable
 fun MagoNavHost() {
     val navController = rememberNavController()
-    SharedTransitionLayout {
-        CompositionLocalProvider(LocalSharedTransitionScope provides this) {
-            NavHost(
-                navController = navController,
-                startDestination = ListsRoute,
-                enterTransition = { fadeIn() },
-                exitTransition = { fadeOut() }
-            ) {
-                composable<ListsRoute> { entry ->
-                    CompositionLocalProvider(LocalNavAnimatedScope provides this) {
-                        ListsScreen(
-                            onOpenList = { id -> if (entry.isResumed()) navController.navigate(ListRoute(id)) },
-                            onOpenSettings = { if (entry.isResumed()) navController.navigate(SettingsRoute) }
-                        )
-                    }
-                }
-                composable<ListRoute> { entry ->
-                    val route = entry.toRoute<ListRoute>()
-                    CompositionLocalProvider(LocalNavAnimatedScope provides this) {
-                        ListScreen(
-                            listId = route.listId,
-                            onBack = dropUnlessResumed { navController.popBackStack() }
-                        )
-                    }
-                }
-                composable<SettingsRoute>(
-                    enterTransition = { slideIntoContainer(SlideDirection.Start) + fadeIn() },
-                    popExitTransition = { slideOutOfContainer(SlideDirection.End) + fadeOut() }
-                ) {
-                    CompositionLocalProvider(LocalNavAnimatedScope provides this) {
-                        SettingsScreen(onBack = dropUnlessResumed { navController.popBackStack() })
+    val appSnackbarHostState = remember { SnackbarHostState() }
+    CompositionLocalProvider(LocalAppSnackbarHostState provides appSnackbarHostState) {
+        Box(Modifier.fillMaxSize()) {
+            SharedTransitionLayout {
+                CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = ListsRoute,
+                        enterTransition = { fadeIn() },
+                        exitTransition = { fadeOut() }
+                    ) {
+                        composable<ListsRoute> { entry ->
+                            CompositionLocalProvider(LocalNavAnimatedScope provides this) {
+                                ListsScreen(
+                                    onOpenList = { id -> if (entry.isResumed()) navController.navigate(ListRoute(id)) },
+                                    onOpenSettings = { if (entry.isResumed()) navController.navigate(SettingsRoute) }
+                                )
+                            }
+                        }
+                        composable<ListRoute> { entry ->
+                            val route = entry.toRoute<ListRoute>()
+                            CompositionLocalProvider(LocalNavAnimatedScope provides this) {
+                                ListScreen(
+                                    listId = route.listId,
+                                    onBack = dropUnlessResumed { navController.popBackStack() }
+                                )
+                            }
+                        }
+                        composable<SettingsRoute>(
+                            enterTransition = { slideIntoContainer(SlideDirection.Start) + fadeIn() },
+                            popExitTransition = { slideOutOfContainer(SlideDirection.End) + fadeOut() }
+                        ) {
+                            CompositionLocalProvider(LocalNavAnimatedScope provides this) {
+                                SettingsScreen(onBack = dropUnlessResumed { navController.popBackStack() })
+                            }
+                        }
                     }
                 }
             }
+            // Imports externes (mago://import) : au-dessus de la navigation.
+            ImportHost(navController, appSnackbarHostState)
         }
     }
 }

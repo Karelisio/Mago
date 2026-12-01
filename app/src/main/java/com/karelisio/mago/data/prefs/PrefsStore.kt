@@ -2,6 +2,7 @@ package com.karelisio.mago.data.prefs
 
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import com.karelisio.mago.importer.HandledLinkStore
 import com.karelisio.mago.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,9 +14,10 @@ import kotlinx.coroutines.flow.asStateFlow
  * dès la première frame (pas de flash clair → sombre).
  *
  * Les préférences liées au foyer ([clearHouseholdPrefs]) sont effacées en
- * quittant le foyer ; le thème et « Importer sans confirmer » restent.
+ * quittant le foyer ; le thème, « Importer sans confirmer » et les empreintes
+ * des imports déjà traités restent.
  */
-class PrefsStore(private val prefs: SharedPreferences) {
+class PrefsStore(private val prefs: SharedPreferences) : HandledLinkStore {
 
     private val _theme = MutableStateFlow(readTheme())
     val theme: StateFlow<ThemeMode> = _theme.asStateFlow()
@@ -56,6 +58,15 @@ class PrefsStore(private val prefs: SharedPreferences) {
 
     fun setLastItemCategory(category: String?) = putString(KEY_LAST_ITEM_CATEGORY, category, _lastItemCategory)
 
+    /** Empreintes des liens d'import déjà traités (plus récente en tête). */
+    override fun handledLinkKeys(): List<String> =
+        prefs.getString(KEY_HANDLED_LINKS, null)?.split(',')?.filter { it.isNotEmpty() }.orEmpty()
+
+    override fun saveHandledLinkKeys(keys: List<String>) {
+        // apply() : écrit sur disque au plus tard à l'arrêt de l'activité (QueuedWork).
+        prefs.edit { putString(KEY_HANDLED_LINKS, keys.joinToString(",")) }
+    }
+
     /** Après avoir quitté le foyer : rien du foyer ne reste (widget, derniers choix). */
     fun clearHouseholdPrefs() {
         setWidgetListId(null)
@@ -81,5 +92,6 @@ class PrefsStore(private val prefs: SharedPreferences) {
         private const val KEY_LAST_IMPORT_LIST = "last_import_list_id"
         private const val KEY_LAST_LIST_TYPE = "last_list_type"
         private const val KEY_LAST_ITEM_CATEGORY = "last_item_category"
+        private const val KEY_HANDLED_LINKS = "handled_import_links_v1"
     }
 }

@@ -10,6 +10,8 @@ import com.karelisio.mago.data.model.RefusedException
 import com.karelisio.mago.data.model.SyncTable
 import com.karelisio.mago.data.model.isoTimestamp
 import com.karelisio.mago.data.sync.SyncQueue
+import com.karelisio.mago.importer.ImportTarget
+import com.karelisio.mago.importer.PlannedEntry
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -65,22 +67,23 @@ class MagoRepository(
     suspend fun createList(name: String, type: String = "", isPrivate: Boolean = false): ListEntity {
         val me = requireMember()
         val cleanName = requireName(name)
-        val now = isoTimestamp()
-        val list = write {
-            val position = db.listDao().maxPosition(type)?.plus(1) ?: 0
-            ListEntity(
-                id = newId(),
-                name = cleanName,
-                type = type,
-                position = position,
-                isPrivate = isPrivate,
-                ownerId = me,
-                createdAt = now,
-                updatedAt = now,
-                deletedAt = null
-            ).also { saveList(it) }
-        }
-        return list
+        return write { insertList(cleanName, type, isPrivate, me, isoTimestamp()) }
+    }
+
+    /** À appeler dans [write] : nouvelle liste en fin de sa section. */
+    private suspend fun insertList(name: String, type: String, isPrivate: Boolean, me: String, now: String): ListEntity {
+        val position = db.listDao().maxPosition(type)?.plus(1) ?: 0
+        return ListEntity(
+            id = newId(),
+            name = name,
+            type = type,
+            position = position,
+            isPrivate = isPrivate,
+            ownerId = me,
+            createdAt = now,
+            updatedAt = now,
+            deletedAt = null
+        ).also { saveList(it) }
     }
 
     suspend fun renameList(id: String, name: String) {
@@ -219,6 +222,113 @@ class MagoRepository(
         }
     }
 
+    // --- Import externe ---------------------------------------------------
+
+    /**
+     * Applique un import (port de useApplyImport.ts) en une transaction :
+     * liste neuve si [target] est [ImportTarget.New], puis fusions et ajouts
+     * calculés par [plan] à partir des articles vivants de la liste cible,
+     * mis en file dans cet ordre (liste d'abord). Un seul `now` pour toutes
+     * les écritures.
+     */
+    suspend fun applyImport(
+        target: ImportTarget,
+        newListType: String,
+        newListPrivate: Boolean,
+        plan: (existing: List<ItemEntity>) -> List<PlannedEntry>
+    ): ImportBatch {
+        val me = requireMember()
+        return write {
+            val now = isoTimestamp()
+            val createdList: ListEntity?
+            val listId: String
+            val existing: List<ItemEntity>
+            when (target) {
+                is ImportTarget.New -> {
+                    createdList = insertList(requireName(target.name), newListType, newListPrivate, me, now)
+                    listId = createdList.id
+                    existing = emptyList()
+                }
+                is ImportTarget.Existing -> {
+                    val list = db.listDao().get(target.listId)?.takeIf { it.deletedAt == null }
+                        ?: throw RefusedException(IMPORT_LIST_GONE)
+                    createdList = null
+                    listId = list.id
+                    existing = db.itemDao().live(listId)
+                }
+            }
+            val added = mutableListOf<ItemEntity>()
+            val merged = mutableListOf<MergedItem>()
+            for (entry in plan(existing)) {
+                when (entry) {
+                    is PlannedEntry.Add -> added += ItemEntity(
+                        id = newId(),
+                        listId = listId,
+                        name = entry.name,
+                        qty = entry.qty,
+                        unit = entry.unit,
+                        category = entry.category,
+                        note = entry.note,
+                        recipeTitle = entry.recipeTitle,
+                        completed = false,
+                        addedBy = me,
+                        lastModifiedBy = me,
+                        createdAt = now,
+                        updatedAt = now,
+                        deletedAt = null
+                    )
+                    is PlannedEntry.Merge -> merged += MergedItem(
+                        before = entry.existing,
+                        after = entry.existing.copy(
+                            qty = entry.qty,
+                            category = entry.category,
+                            note = entry.note,
+                            recipeTitle = entry.recipeTitle,
+                            lastModifiedBy = me,
+                            updatedAt = now
+                        )
+                    )
+                }
+            }
+            for (item in merged.map { it.after } + added) saveItem(item)
+            ImportBatch(listId, createdList, merged, added)
+        }
+    }
+
+    /**
+     * Annule un import : liste créée par l'import → suppression douce de la
+     * liste (ses articles disparaissent avec elle) ; sinon suppression douce
+     * des ajouts et retour des lignes fusionnées à leurs valeurs d'avant
+     * (nouveau `updated_at`).
+     */
+    suspend fun undoImport(batch: ImportBatch) {
+        batch.createdList?.let {
+            deleteList(it.id)
+            return
+        }
+        val me = requireMember()
+        write {
+            val at = isoTimestamp()
+            for (row in batch.added) {
+                val current = db.itemDao().get(row.id)?.takeIf { it.deletedAt == null } ?: continue
+                saveItem(current.copy(deletedAt = at, lastModifiedBy = me, updatedAt = at))
+            }
+            for ((before) in batch.merged) {
+                val current = db.itemDao().get(before.id) ?: before
+                saveItem(
+                    current.copy(
+                        qty = before.qty,
+                        category = before.category,
+                        note = before.note,
+                        recipeTitle = before.recipeTitle,
+                        lastModifiedBy = me,
+                        updatedAt = at
+                    )
+                )
+            }
+        }
+    }
+
     // --- Catégories -------------------------------------------------------
 
     /** Nouvelle catégorie (nom nettoyé) ; refusée si le nom existe déjà (casse et accents ignorés). */
@@ -304,5 +414,18 @@ class MagoRepository(
     companion object {
         const val DELETE_LIST_REFUSED = "Seule la personne qui a créé cette liste peut la supprimer."
         const val EMPTY_NAME = "Le nom ne peut pas être vide."
+        const val IMPORT_LIST_GONE = "la liste choisie n’existe plus"
     }
 }
+
+/** Ligne fusionnée par un import : avant (pour l'annulation) et après. */
+data class MergedItem(val before: ItemEntity, val after: ItemEntity)
+
+/** Écritures d'un import, gardées pour pouvoir l'annuler ([MagoRepository.undoImport]). */
+data class ImportBatch(
+    val listId: String,
+    /** Non null si la liste cible a été créée par cet import (l'annulation la supprime). */
+    val createdList: ListEntity?,
+    val merged: List<MergedItem>,
+    val added: List<ItemEntity>
+)
