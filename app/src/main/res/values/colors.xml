@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#FFDBC7</color>
+    <!-- Fond de fenêtre avant le premier rendu Compose (= surface du thème). -->
+    <color name="window_background">#FFFBF8</color>
+</resources>

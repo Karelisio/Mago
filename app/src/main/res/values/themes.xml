@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Thème de fenêtre : Compose dessine tout, on ne fixe que le fond pour
+         éviter un flash de couleur incohérente avant le premier rendu. -->
+    <style name="Theme.Mago" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+
+    <!-- Splash screen (androidx.core:core-splashscreen) : fond pêche de
+         l'icône, icône = premier plan adaptatif. -->
+    <style name="Theme.Mago.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/ic_launcher_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.Mago</item>
+    </style>
+</resources>

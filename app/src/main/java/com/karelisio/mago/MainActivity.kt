@@ -1,0 +1,45 @@
+package com.karelisio.mago
+
+import android.graphics.Color
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import com.karelisio.mago.ui.PlaceholderScreen
+import com.karelisio.mago.ui.theme.MagoTheme
+import com.karelisio.mago.ui.theme.ThemeMode
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+
+        setContent {
+            val themeMode = ThemeMode.SYSTEM
+            val dark = themeMode.isDark(isSystemInDarkTheme())
+            // Icônes des barres système selon le thème effectif (préférence
+            // de l'appli, sinon système), réappliqué à chaque changement.
+            DisposableEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+                    navigationBarStyle = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { dark }
+                )
+                onDispose {}
+            }
+            MagoTheme(themeMode = themeMode) {
+                PlaceholderScreen()
+            }
+        }
+    }
+
+    private companion object {
+        // Valeurs par défaut d'androidx.activity pour la barre de navigation à 3 boutons.
+        val LIGHT_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+        val DARK_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
+    }
+}
