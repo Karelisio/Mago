@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="window_background">#201A17</color>
+    <!-- Widget (thème sombre, avant Android 12). -->
+    <color name="mago_widget_on_surface">#EDE0D9</color>
+    <color name="mago_widget_on_surface_variant">#D8C2B8</color>
+    <color name="mago_widget_gradient_start">#7D3300</color>
+    <color name="mago_widget_gradient_end">#201A17</color>
+</resources>

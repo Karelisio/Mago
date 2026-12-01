@@ -1,4 +1,4 @@
-name: Build & Release APK
+name: Android
 
 on:
   push:
@@ -12,18 +12,21 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: android-${{ github.ref }}
+  # Une PR annule son build précédent ; sur main, on n'interrompt jamais un
+  # run qui pourrait être en train de publier une release.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: npm
+          fetch-depth: 0
+          fetch-tags: true
 
       - name: Setup JDK
         uses: actions/setup-java@v4
@@ -31,103 +34,105 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
 
-      - name: Run unit tests
-        run: npm test
+      # compileSdk 37.2 (exigé par Compose 1.13 / material3 1.5) : installé
+      # explicitement plutôt que de compter sur l'auto-téléchargement d'AGP.
+      - name: Install Android platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
 
-      - name: Compute release version
+      # Release seulement sur main, quand le fichier VERSION annonce une
+      # version dont le tag n'existe pas encore.
+      - name: Version
         id: version
         run: |
-          BASE=$(node -p "require('./package.json').version")
-          echo "tag=v${BASE}-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
-
-      # URL du Worker : secret VITE_API_URL s'il existe, sinon déduite du
-      # sous-domaine workers.dev du compte Cloudflare (mago-api.<sous-domaine>.workers.dev).
-      - name: Resolve API URL
-        id: api
-        env:
-          VITE_API_URL: ${{ secrets.VITE_API_URL }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          URL="$VITE_API_URL"
-          if [ -z "$URL" ] && [ -n "$CLOUDFLARE_API_TOKEN" ]; then
-            CF="https://api.cloudflare.com/client/v4"
-            AUTH="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
-            ACC="$CLOUDFLARE_ACCOUNT_ID"
-            [ -n "$ACC" ] || ACC=$(curl -fsS -H "$AUTH" "$CF/accounts" | jq -r '.result[0].id')
-            SUB=$(curl -fsS -H "$AUTH" "$CF/accounts/$ACC/workers/subdomain" | jq -r '.result.subdomain')
-            [ -n "$SUB" ] && [ "$SUB" != "null" ] && URL="https://mago-api.$SUB.workers.dev"
+          if [ -f VERSION ]; then
+            VERSION=$(cat VERSION | tr -d '[:space:]')
+            TAG="v$VERSION"
+            RELEASE=false
+            if [ "$GITHUB_REF" = "refs/heads/main" ] && ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+              RELEASE=true
+            fi
+          else
+            VERSION=""
+            TAG=""
+            RELEASE=false
           fi
-          if [ -z "$URL" ]; then
-            echo "::error::Ni VITE_API_URL ni CLOUDFLARE_API_TOKEN : URL du Worker inconnue."
-            exit 1
-          fi
-          echo "URL du Worker : $URL"
-          echo "url=$URL" >> "$GITHUB_OUTPUT"
-
-      - name: Build web app
-        run: npm run build
-        env:
-          VITE_API_URL: ${{ steps.api.outputs.url }}
-          VITE_APP_VERSION: ${{ steps.version.outputs.tag }}
-
-      - name: Add Android platform
-        run: |
-          if [ ! -d "android" ]; then
-            npx cap add android
-          fi
-          npx cap sync android
-
-      - name: Add native templates (plugins natifs custom)
-        run: node scripts/copy-android-templates.mjs
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
+          echo "Version: ${VERSION:-<aucune>} — tag: ${TAG:-<aucun>} — release: $RELEASE"
 
       - name: Configure Firebase (google-services.json)
-        run: echo "${{ secrets.GOOGLE_SERVICES_JSON }}" | base64 -d > android/app/google-services.json
-
-      - name: Configure deep links (import mago://import)
-        run: node scripts/patch-android-deeplink.mjs
-
-      - name: Configure permission de mise à jour in-app
-        run: node scripts/patch-android-manifest-extra.mjs
-
-      - name: Configure le widget écran d'accueil + service FCM
-        run: node scripts/patch-android-widget-manifest.mjs
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" | base64 -d > app/google-services.json
+            echo "google-services.json écrit."
+          else
+            echo "::warning::Secret GOOGLE_SERVICES_JSON absent : Firebase non configuré."
+          fi
 
       - name: Configure release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > android/app/release.keystore
-          cat > android/keystore.properties <<EOF
-          storeFile=release.keystore
-          storePassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
-          keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}
-          EOF
-          node scripts/patch-android-signing.mjs
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+            echo "Keystore décodé."
+          else
+            echo "::warning::Secret ANDROID_KEYSTORE_BASE64 absent : APK release non signé."
+          fi
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x android/gradlew
+      - name: Build, lint & test
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease lint testDebugUnitTest -PversionCode=${{ github.run_number }}
 
-      - name: Build APK
-        working-directory: android
-        run: ./gradlew assembleRelease
+      - name: Upload APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mago-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: warn
 
-      - name: Locate APK
-        id: apk
-        run: echo "path=android/app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_OUTPUT"
+      - name: Release notes (CHANGELOG.md)
+        id: notes
+        if: steps.version.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # Section "## [x.y.z]" ou "## x.y.z" de CHANGELOG.md, jusqu'au titre suivant.
+          BODY="$RUNNER_TEMP/release-notes.md"
+          if [ -f CHANGELOG.md ]; then
+            awk -v v="$VERSION" '
+              /^## / { if (found) exit; h=$0; gsub(/[][]/, "", h); split(h, a, " "); if (a[2] == v || a[2] == "v" v) { found=1; next } }
+              found { print }
+            ' CHANGELOG.md > "$BODY"
+          else
+            : > "$BODY"
+          fi
+          echo "body_path=$BODY" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release with APK
-        if: github.ref == 'refs/heads/main'
+        if: steps.version.outputs.release == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          body_path: ${{ steps.notes.outputs.body_path }}
           generate_release_notes: true
-          files: ${{ steps.apk.outputs.path }}
-          # APK absent (chemin changé, build incomplet) : échec au lieu d'une
-          # release vide que la mise à jour in-app ne pourrait pas installer.
+          make_latest: true
+          files: app/build/outputs/apk/release/app-release.apk
+          # APK absent (non signé, chemin changé) : échec au lieu d'une
+          # release que la mise à jour in-app ne pourrait pas installer.
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

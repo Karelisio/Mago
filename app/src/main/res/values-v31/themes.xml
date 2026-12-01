@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ : splash à icône animée (le tracé de la liste, ≤ 1000 ms).
+         Avant Android 12, core-splashscreen n'anime pas l'icône : on garde
+         l'icône fixe (values/themes.xml), sinon les traits resteraient à
+         leur état de départ (invisibles). -->
+    <style name="Theme.Mago.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/ic_launcher_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_icon_animated</item>
+        <item name="windowSplashScreenAnimationDuration">720</item>
+        <item name="postSplashScreenTheme">@style/Theme.Mago</item>
+    </style>
+</resources>

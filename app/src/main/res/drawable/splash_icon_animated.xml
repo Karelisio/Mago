@@ -1,0 +1,250 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icône animée du splash (Android 12+, ≤ 1000 ms) : la carte apparaît, les
+     deux barres « à faire » se tracent, la coche se dessine puis la ligne
+     faite se barre, et les deux anneaux arrivent. Même dessin que
+     ic_launcher_foreground (barres en traits arrondis au lieu de formes
+     pleines, rendu final identique). -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="108dp"
+            android:height="108dp"
+            android:viewportWidth="108"
+            android:viewportHeight="108">
+            <group
+                android:name="card"
+                android:pivotX="54"
+                android:pivotY="53"
+                android:scaleX="0.85"
+                android:scaleY="0.85">
+                <path
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M38,24 H70 A8,8 0 0 1 78,32 V74 A8,8 0 0 1 70,82 H38 A8,8 0 0 1 30,74 V32 A8,8 0 0 1 38,24 Z" />
+                <group
+                    android:name="bullet1"
+                    android:pivotX="38"
+                    android:pivotY="38"
+                    android:scaleX="0"
+                    android:scaleY="0">
+                    <path
+                        android:fillColor="#C4622D"
+                        android:pathData="M41,38 A3,3 0 1,1 35,38 A3,3 0 1,1 41,38 Z" />
+                </group>
+                <path
+                    android:name="bar1"
+                    android:fillColor="#00000000"
+                    android:pathData="M48,38 H70"
+                    android:strokeWidth="4"
+                    android:strokeColor="#C4622D"
+                    android:strokeLineCap="round"
+                    android:trimPathEnd="0" />
+                <group
+                    android:name="bullet2"
+                    android:pivotX="38"
+                    android:pivotY="50"
+                    android:scaleX="0"
+                    android:scaleY="0">
+                    <path
+                        android:fillColor="#C4622D"
+                        android:pathData="M41,50 A3,3 0 1,1 35,50 A3,3 0 1,1 41,50 Z" />
+                </group>
+                <path
+                    android:name="bar2"
+                    android:fillColor="#00000000"
+                    android:pathData="M48,50 H70"
+                    android:strokeWidth="4"
+                    android:strokeColor="#C4622D"
+                    android:strokeLineCap="round"
+                    android:trimPathEnd="0" />
+                <path
+                    android:name="check"
+                    android:fillColor="#00000000"
+                    android:pathData="M32,62 L35,65 L41,57"
+                    android:strokeWidth="3"
+                    android:strokeColor="#C4622D"
+                    android:strokeLineCap="round"
+                    android:strokeLineJoin="round"
+                    android:trimPathEnd="0" />
+                <path
+                    android:name="bar3"
+                    android:fillColor="#00000000"
+                    android:pathData="M48,62 H70"
+                    android:strokeWidth="4"
+                    android:strokeColor="#E8C4AC"
+                    android:strokeLineCap="round"
+                    android:trimPathEnd="0" />
+            </group>
+            <group
+                android:name="rings"
+                android:pivotX="72"
+                android:pivotY="75"
+                android:scaleX="0.4"
+                android:scaleY="0.4">
+                <path
+                    android:name="ring1"
+                    android:fillColor="#00000000"
+                    android:pathData="M75,75 A8,8 0 1,1 59,75 A8,8 0 1,1 75,75 Z"
+                    android:strokeAlpha="0"
+                    android:strokeColor="#9B4A1E"
+                    android:strokeWidth="4" />
+                <path
+                    android:name="ring2"
+                    android:fillColor="#00000000"
+                    android:pathData="M85,75 A8,8 0 1,1 69,75 A8,8 0 1,1 85,75 Z"
+                    android:strokeAlpha="0"
+                    android:strokeColor="#C4622D"
+                    android:strokeWidth="4" />
+            </group>
+        </vector>
+    </aapt:attr>
+
+    <target android:name="card">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="300"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleX"
+                    android:valueFrom="0.85"
+                    android:valueTo="1" />
+                <objectAnimator
+                    android:duration="300"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleY"
+                    android:valueFrom="0.85"
+                    android:valueTo="1" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="bullet1">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="160"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleX"
+                    android:startOffset="80"
+                    android:valueFrom="0"
+                    android:valueTo="1" />
+                <objectAnimator
+                    android:duration="160"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleY"
+                    android:startOffset="80"
+                    android:valueFrom="0"
+                    android:valueTo="1" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="bar1">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="220"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="trimPathEnd"
+                android:startOffset="140"
+                android:valueFrom="0"
+                android:valueTo="1"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="bullet2">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="160"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleX"
+                    android:startOffset="180"
+                    android:valueFrom="0"
+                    android:valueTo="1" />
+                <objectAnimator
+                    android:duration="160"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleY"
+                    android:startOffset="180"
+                    android:valueFrom="0"
+                    android:valueTo="1" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="bar2">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="220"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="trimPathEnd"
+                android:startOffset="240"
+                android:valueFrom="0"
+                android:valueTo="1"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="check">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="250"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="trimPathEnd"
+                android:startOffset="340"
+                android:valueFrom="0"
+                android:valueTo="1"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="bar3">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="220"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="trimPathEnd"
+                android:startOffset="500"
+                android:valueFrom="0"
+                android:valueTo="1"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="rings">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="300"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleX"
+                    android:startOffset="420"
+                    android:valueFrom="0.4"
+                    android:valueTo="1" />
+                <objectAnimator
+                    android:duration="300"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleY"
+                    android:startOffset="420"
+                    android:valueFrom="0.4"
+                    android:valueTo="1" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="ring1">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="200"
+                android:propertyName="strokeAlpha"
+                android:startOffset="420"
+                android:valueFrom="0"
+                android:valueTo="1"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="ring2">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="200"
+                android:propertyName="strokeAlpha"
+                android:startOffset="480"
+                android:valueFrom="0"
+                android:valueTo="1"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+</animated-vector>
