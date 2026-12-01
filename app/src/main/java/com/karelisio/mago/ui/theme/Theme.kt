@@ -8,6 +8,7 @@ import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 
 /**
@@ -30,10 +31,13 @@ fun MagoTheme(
         dark -> DarkColors
         else -> LightColors
     }
-    MaterialExpressiveTheme(
-        colorScheme = colorScheme,
-        motionScheme = MotionScheme.expressive(),
-        typography = MagoTypography,
-        content = content
-    )
+    val animations = rememberSystemAnimationsEnabled()
+    CompositionLocalProvider(LocalAnimationsEnabled provides animations) {
+        MaterialExpressiveTheme(
+            colorScheme = colorScheme,
+            motionScheme = MotionScheme.expressive(),
+            typography = MagoTypography,
+            content = content
+        )
+    }
 }

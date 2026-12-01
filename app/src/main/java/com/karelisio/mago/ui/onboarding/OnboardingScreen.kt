@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.karelisio.mago.ui.onboarding
 
 import androidx.compose.animation.AnimatedContent
@@ -35,6 +37,7 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -62,8 +65,8 @@ import androidx.compose.ui.util.lerp
 import androidx.graphics.shapes.RoundedPolygon
 import com.karelisio.mago.R
 import com.karelisio.mago.system.SystemSettings
-import com.karelisio.mago.ui.components.PermissionBadge
 import com.karelisio.mago.ui.components.MorphBlob
+import com.karelisio.mago.ui.components.PermissionBadge
 import com.karelisio.mago.ui.components.PermissionStatus
 import com.karelisio.mago.ui.components.rememberAnimationsEnabled
 import com.karelisio.mago.ui.components.rememberPermissionStatus
@@ -212,6 +215,7 @@ private fun OnboardingPageContent(
                 )
                 if (permissions.honorLike) {
                     OutlinedButton(
+                        shapes = ButtonDefaults.shapes(),
                         onClick = { SystemSettings.openHonorStartupManager(context) },
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) { Text("Réglages de lancement Honor") }
@@ -300,7 +304,7 @@ private fun PermissionAction(granted: Boolean, grantedText: String, actionLabel:
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PermissionBadge(granted = false)
-                FilledTonalButton(onClick = onAction, modifier = Modifier.heightIn(min = 48.dp)) { Text(actionLabel) }
+                FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = onAction, modifier = Modifier.heightIn(min = 48.dp)) { Text(actionLabel) }
             }
         }
     }

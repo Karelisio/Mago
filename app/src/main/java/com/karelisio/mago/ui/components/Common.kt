@@ -1,6 +1,9 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.karelisio.mago.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -13,8 +16,11 @@ import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -52,7 +58,7 @@ fun ConfirmDialog(
         title = { Text(title) },
         text = { Text(message) },
         confirmButton = {
-            TextButton(onClick = onConfirm, enabled = !busy) {
+            TextButton(shapes = ButtonDefaults.shapes(), onClick = onConfirm, enabled = !busy) {
                 Text(
                     confirmLabel,
                     color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
@@ -60,7 +66,7 @@ fun ConfirmDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) { Text("Annuler") }
+            TextButton(shapes = ButtonDefaults.shapes(), onClick = onDismiss, enabled = !busy) { Text("Annuler") }
         }
     )
 }
@@ -80,10 +86,14 @@ fun syncLabel(status: SyncStatus, pending: Int): String = when (status) {
 @Composable
 fun SyncIndicator(status: SyncStatus, pending: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val label = syncLabel(status, pending)
-    IconButton(onClick = onClick, modifier = modifier.semantics { contentDescription = "$label. Synchroniser" }) {
+    IconButton(shapes = IconButtonDefaults.shapes(), onClick = onClick, modifier = modifier.semantics { contentDescription = "$label. Synchroniser" }) {
         AnimatedContent(
             targetState = status,
-            transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.7f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.7f)) },
+            // Changement d'état en douceur : l'ancien nuage s'efface avant que le nouveau n'éclose.
+            transitionSpec = {
+                (fadeIn(tween(220, delayMillis = 90)) + scaleIn(tween(220, delayMillis = 90), initialScale = 0.6f)) togetherWith
+                    (fadeOut(tween(90)) + scaleOut(tween(90), targetScale = 0.8f))
+            },
             label = "sync"
         ) { state ->
             when (state) {
@@ -92,7 +102,7 @@ fun SyncIndicator(status: SyncStatus, pending: Int, onClick: () -> Unit, modifie
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                SyncStatus.PENDING -> BadgedBox(badge = { if (pending > 0) Badge { Text(pending.coerceAtMost(99).toString()) } }) {
+                SyncStatus.PENDING -> BadgedBox(badge = { if (pending > 0) Badge { AnimatedCounter(pending.coerceAtMost(99)) } }) {
                     Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 }
                 SyncStatus.OFFLINE -> Icon(

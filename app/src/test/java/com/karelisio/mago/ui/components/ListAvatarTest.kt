@@ -33,4 +33,13 @@ class ListAvatarTest {
         assertEquals("•", avatarInitial("🎉"))
         assertEquals("•", avatarInitial(""))
     }
+
+    @Test
+    fun pressedShapeIsAlwaysAnotherShape() {
+        for (index in 0 until AVATAR_SHAPE_COUNT) {
+            val pressed = avatarPressedShapeIndex(index)
+            assertTrue(pressed in 0 until AVATAR_SHAPE_COUNT)
+            assertTrue(pressed != index)
+        }
+    }
 }

@@ -13,12 +13,15 @@ import com.karelisio.mago.data.repo.parseQuantity
 import com.karelisio.mago.data.sync.SyncStatus
 import com.karelisio.mago.ui.MagoViewModel
 import com.karelisio.mago.ui.plural
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class ListUiState(
@@ -46,23 +49,38 @@ class ListViewModel(container: AppContainer, private val listId: String) : MagoV
 
     private val syncFlow = combine(syncManager.status, syncManager.pendingCount) { status, pending -> status to pending }
 
+    /** Articles tout juste (dé)cochés gardés à leur place d'affichage (voir [holdOnToggle]). */
+    private val held = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    private val holdJobs = mutableMapOf<String, Job>()
+
+    private val itemsFlow = combine(repository.items(listId), held) { items, holds -> groupItems(items, held = holds) }
+
     val state: StateFlow<ListUiState> = combine(
         repository.list(listId),
-        repository.items(listId),
+        itemsFlow,
         repository.categories(CategoryKind.ITEM),
         container.sessionStore.session,
         syncFlow
-    ) { list, items, categories, session, sync ->
+    ) { list, content, categories, session, sync ->
         ListUiState(
             loading = false,
             list = list,
-            content = groupItems(items),
+            content = content,
             itemCategories = categories,
             memberId = session?.memberId,
             syncStatus = sync.first,
             pending = sync.second
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ListUiState())
+
+    private val _justAdded = MutableStateFlow<String?>(null)
+
+    /** Id du dernier article ajouté par la saisie rapide (animation d'apparition, défilement). */
+    val justAdded: StateFlow<String?> = _justAdded.asStateFlow()
+
+    fun consumeJustAdded(itemId: String) {
+        _justAdded.compareAndSet(itemId, null)
+    }
 
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
@@ -114,13 +132,38 @@ class ListViewModel(container: AppContainer, private val listId: String) : MagoV
         quickName = ""
         quickQty = ""
         quickUnit = ""
-        launchAction { repository.addItem(listId, name, qty, unit, category) }
+        launchAction { _justAdded.value = repository.addItem(listId, name, qty, unit, category).id }
         return true
     }
 
     // --- Articles ---------------------------------------------------------
 
-    fun toggle(itemId: String) = launchAction { repository.toggleItem(itemId) }
+    /**
+     * Coche / décoche : écrit tout de suite (Room, file de sync, widget), mais
+     * garde l'article affiché à sa place pendant [settleMillis] ms pour laisser
+     * voir la coche avant qu'il glisse vers sa section (0 = déplacement immédiat).
+     */
+    fun toggle(itemId: String, settleMillis: Long = 0L) {
+        if (settleMillis > 0) {
+            val displayed = held.value[itemId] ?: state.value.content.let { content ->
+                when {
+                    content.checked.any { it.id == itemId } -> true
+                    content.groups.any { group -> group.items.any { it.id == itemId } } -> false
+                    else -> null
+                }
+            }
+            if (displayed != null) {
+                held.update { holdOnToggle(it, itemId, displayed) }
+                holdJobs.remove(itemId)?.cancel()
+                holdJobs[itemId] = viewModelScope.launch {
+                    delay(settleMillis)
+                    held.update { it - itemId }
+                    holdJobs.remove(itemId)
+                }
+            }
+        }
+        launchAction { repository.toggleItem(itemId) }
+    }
 
     fun editItem(itemId: String, name: String, qty: Double?, unit: String, category: String?) =
         launchAction { repository.editItem(itemId, name, qty, unit, category) }

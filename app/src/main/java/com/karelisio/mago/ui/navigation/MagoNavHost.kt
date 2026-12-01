@@ -1,9 +1,6 @@
 package com.karelisio.mago.ui.navigation
 
-import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
@@ -15,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -32,7 +30,12 @@ import kotlinx.serialization.Serializable
 data object ListsRoute
 
 @Serializable
-data class ListRoute(val listId: String)
+data class ListRoute(
+    val listId: String,
+    /** Nom et type connus à l'ouverture depuis une carte : affichés dès la première image (élément partagé). */
+    val name: String = "",
+    val type: String = ""
+)
 
 @Serializable
 data object SettingsRoute
@@ -52,13 +55,27 @@ fun MagoNavHost() {
                     NavHost(
                         navController = navController,
                         startDestination = ListsRoute,
-                        enterTransition = { fadeIn() },
-                        exitTransition = { fadeOut() }
+                        // Listes ↔ liste : la carte se transforme en écran (éléments
+                        // partagés), le reste passe en fondu enchaîné.
+                        enterTransition = { fadeThroughIn() },
+                        exitTransition = { fadeThroughOut() },
+                        popEnterTransition = { fadeThroughIn() },
+                        popExitTransition = { fadeThroughOut() }
                     ) {
-                        composable<ListsRoute> { entry ->
+                        composable<ListsRoute>(
+                            // Vers / depuis Réglages : axe horizontal partagé.
+                            exitTransition = {
+                                if (targetState.destination.hasRoute<SettingsRoute>()) sharedAxisXOut(forward = true) else fadeThroughOut()
+                            },
+                            popEnterTransition = {
+                                if (initialState.destination.hasRoute<SettingsRoute>()) sharedAxisXIn(forward = false) else fadeThroughIn()
+                            }
+                        ) { entry ->
                             CompositionLocalProvider(LocalNavAnimatedScope provides this) {
                                 ListsScreen(
-                                    onOpenList = { id -> if (entry.isResumed()) navController.navigate(ListRoute(id)) },
+                                    onOpenList = { list ->
+                                        if (entry.isResumed()) navController.navigate(ListRoute(list.id, list.name, list.type))
+                                    },
                                     onOpenSettings = { if (entry.isResumed()) navController.navigate(SettingsRoute) }
                                 )
                             }
@@ -68,13 +85,15 @@ fun MagoNavHost() {
                             CompositionLocalProvider(LocalNavAnimatedScope provides this) {
                                 ListScreen(
                                     listId = route.listId,
+                                    initialName = route.name,
+                                    initialType = route.type,
                                     onBack = dropUnlessResumed { navController.popBackStack() }
                                 )
                             }
                         }
                         composable<SettingsRoute>(
-                            enterTransition = { slideIntoContainer(SlideDirection.Start) + fadeIn() },
-                            popExitTransition = { slideOutOfContainer(SlideDirection.End) + fadeOut() }
+                            enterTransition = { sharedAxisXIn(forward = true) },
+                            popExitTransition = { sharedAxisXOut(forward = false) }
                         ) {
                             CompositionLocalProvider(LocalNavAnimatedScope provides this) {
                                 SettingsScreen(onBack = dropUnlessResumed { navController.popBackStack() })

@@ -13,10 +13,17 @@ data class ItemGroup(val category: String?, val items: List<ItemEntity>) {
     val key: String get() = "group:" + (category ?: "")
 }
 
-/** Contenu de l'écran d'une liste : groupes non cochés puis section « Cochés ». */
-data class ListContent(val groups: List<ItemGroup>, val checked: List<ItemEntity>) {
+/**
+ * Contenu de l'écran d'une liste : groupes non cochés puis section « Cochés ».
+ * [remaining] compte les articles réellement non cochés (un article tout juste
+ * coché mais encore affiché à sa place n'y est plus).
+ */
+data class ListContent(
+    val groups: List<ItemGroup>,
+    val checked: List<ItemEntity>,
+    val remaining: Int = groups.sumOf { it.items.size }
+) {
     val isEmpty: Boolean get() = groups.isEmpty() && checked.isEmpty()
-    val remaining: Int get() = groups.sumOf { it.items.size }
 }
 
 /**
@@ -26,8 +33,12 @@ data class ListContent(val groups: List<ItemGroup>, val checked: List<ItemEntity
  * Une catégorie vide ("", reçue du serveur) compte comme « sans catégorie » ;
  * ce groupe est retrié par nom (le comparateur range "" avant les autres).
  */
-fun groupItems(sortedItems: List<ItemEntity>, collator: Collator = frenchCollator()): ListContent {
-    val (checked, unchecked) = sortedItems.partition { it.completed }
+fun groupItems(
+    sortedItems: List<ItemEntity>,
+    collator: Collator = frenchCollator(),
+    held: Map<String, Boolean> = emptyMap()
+): ListContent {
+    val (checked, unchecked) = sortedItems.partition { held[it.id] ?: it.completed }
     val groups = unchecked
         .groupBy { it.category?.takeIf { c -> c.isNotBlank() } }
         .map { (category, items) -> ItemGroup(category, items) }
@@ -35,5 +46,34 @@ fun groupItems(sortedItems: List<ItemEntity>, collator: Collator = frenchCollato
     val noCategory = uncategorized.map { group ->
         group.copy(items = group.items.sortedWith { a, b -> collator.compare(a.name, b.name) })
     }
-    return ListContent(named + noCategory, checked)
+    return ListContent(named + noCategory, checked, remaining = sortedItems.count { !it.completed })
+}
+
+/**
+ * Article qu'on vient de cocher ou décocher : il reste affiché à sa place
+ * (coche tracée, nom barré) pendant un court délai avant de rejoindre sa
+ * section. [held] associe à l'id la section où l'article reste affiché
+ * (`true` = « Cochés »). Un nouvel appui pendant ce délai garde la place
+ * d'origine (cocher puis décocher vite : l'article ne bouge pas).
+ */
+fun holdOnToggle(held: Map<String, Boolean>, itemId: String, displayedCompleted: Boolean): Map<String, Boolean> =
+    if (itemId in held) held else held + (itemId to displayedCompleted)
+
+/**
+ * Rang de l'article [itemId] dans la liste paresseuse de l'écran (en-têtes
+ * compris, même structure que `ListScreen`) ; -1 s'il n'y est pas (absent,
+ * ou section « Cochés » repliée).
+ */
+fun flatIndexOf(content: ListContent, itemId: String, checkedExpanded: Boolean): Int {
+    var index = 0
+    for (group in content.groups) {
+        index++ // en-tête
+        val i = group.items.indexOfFirst { it.id == itemId }
+        if (i >= 0) return index + i
+        index += group.items.size
+    }
+    if (content.checked.isEmpty() || !checkedExpanded) return -1
+    index++ // en-tête « Cochés »
+    val i = content.checked.indexOfFirst { it.id == itemId }
+    return if (i >= 0) index + i else -1
 }

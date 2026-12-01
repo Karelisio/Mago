@@ -3,6 +3,9 @@ package com.karelisio.mago
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
+import android.view.animation.PathInterpolator
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -11,16 +14,25 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.splashscreen.SplashScreenViewProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.karelisio.mago.system.SystemSettings
 import com.karelisio.mago.ui.LocalAppContainer
+import com.karelisio.mago.ui.LocalSplashGate
 import com.karelisio.mago.ui.MagoRoot
+import com.karelisio.mago.ui.SplashGate
 import com.karelisio.mago.ui.theme.MagoTheme
 import com.karelisio.mago.widget.WidgetLaunch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splash = installSplashScreen()
+        val splashGate = SplashGate(SystemClock.uptimeMillis())
+        // Recréation (rotation…) : contenu déjà en mémoire, pas de splash prolongé.
+        if (savedInstanceState != null) splashGate.markReady()
+        splash.setKeepOnScreenCondition { splashGate.keepOnScreen(SystemClock.uptimeMillis()) }
+        splash.setOnExitAnimationListener(::animateSplashExit)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
@@ -44,11 +56,47 @@ class MainActivity : ComponentActivity() {
                 )
                 onDispose {}
             }
-            CompositionLocalProvider(LocalAppContainer provides container) {
+            CompositionLocalProvider(LocalAppContainer provides container, LocalSplashGate provides splashGate) {
                 MagoTheme(themeMode = themeMode) {
                     MagoRoot()
                 }
             }
+        }
+    }
+
+    /**
+     * Sortie du splash : l'icône grossit et s'estompe pendant que le fond
+     * s'efface (rien si « Supprimer les animations »). Toute erreur (vue
+     * d'icône absente chez certains constructeurs) retire simplement le splash.
+     */
+    private fun animateSplashExit(provider: SplashScreenViewProvider) {
+        if (SystemSettings.animationsDisabled(this)) {
+            provider.remove()
+            return
+        }
+        try {
+            // Laisse l'icône animée finir son tracé (attente plafonnée).
+            val iconEnd = provider.iconAnimationStartMillis + provider.iconAnimationDurationMillis
+            val wait = (iconEnd - SystemClock.uptimeMillis()).coerceIn(0L, SPLASH_MAX_ICON_WAIT_MS)
+            val interpolator = PathInterpolator(0.3f, 0f, 0.8f, 0.15f)
+            provider.iconView.animate()
+                .setStartDelay(wait)
+                .scaleX(1.6f)
+                .scaleY(1.6f)
+                .alpha(0f)
+                .setInterpolator(interpolator)
+                .setDuration(SPLASH_EXIT_MS)
+                .start()
+            provider.view.animate()
+                .alpha(0f)
+                .setStartDelay(wait + SPLASH_EXIT_MS / 3)
+                .setDuration(SPLASH_EXIT_MS * 2 / 3)
+                .setInterpolator(interpolator)
+                .withEndAction { provider.remove() }
+                .start()
+        } catch (e: RuntimeException) {
+            Log.w("Mago", "Animation de sortie du splash impossible", e)
+            provider.remove()
         }
     }
 
@@ -79,6 +127,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
+        const val SPLASH_EXIT_MS = 320L
+        const val SPLASH_MAX_ICON_WAIT_MS = 300L
+
         // Valeurs par défaut d'androidx.activity pour la barre de navigation à 3 boutons.
         val LIGHT_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
         val DARK_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)

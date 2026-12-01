@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.karelisio.mago.ui.components
 
 import android.content.Context
@@ -17,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.karelisio.mago.system.SystemSettings
+import com.karelisio.mago.ui.theme.LocalAnimationsEnabled
 
 /** État des autorisations système de Mago (relu à chaque retour dans l'appli). */
 data class PermissionStatus(
@@ -69,17 +74,9 @@ fun rememberPermissionStatus(): PermissionStatus {
     return status
 }
 
-/** Animations décoratives permises (pas « Supprimer les animations »), relu à chaque ON_RESUME. */
+/** Animations décoratives permises (pas « Supprimer les animations »), voir [LocalAnimationsEnabled]. */
 @Composable
-fun rememberAnimationsEnabled(): Boolean {
-    val context = LocalContext.current
-    var enabled by remember { mutableStateOf(!SystemSettings.animationsDisabled(context)) }
-    LifecycleResumeEffect(context) {
-        enabled = !SystemSettings.animationsDisabled(context)
-        onPauseOrDispose {}
-    }
-    return enabled
-}
+fun rememberAnimationsEnabled(): Boolean = LocalAnimationsEnabled.current
 
 /**
  * Ligne d'autorisation : icône, titre, explication, état (✓ accordée /
@@ -114,11 +111,11 @@ fun PermissionRow(
                 if (granted != null) PermissionBadge(granted)
             }
             if (granted == true) {
-                OutlinedButton(onClick = onAction, modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp)) {
+                OutlinedButton(shapes = ButtonDefaults.shapes(), onClick = onAction, modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp)) {
                     Text("Ouvrir le réglage")
                 }
             } else {
-                FilledTonalButton(onClick = onAction, modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp)) {
+                FilledTonalButton(shapes = ButtonDefaults.shapes(), onClick = onAction, modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp)) {
                     Text(actionLabel)
                 }
             }

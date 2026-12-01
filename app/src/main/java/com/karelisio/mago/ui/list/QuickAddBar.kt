@@ -1,9 +1,14 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.karelisio.mago.ui.list
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,17 +24,19 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -37,16 +44,25 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.karelisio.mago.data.model.Category
+import com.karelisio.mago.ui.theme.MagoSprings
+
+private const val CHIP_IN_MS = 220
+private const val CHIP_OUT_MS = 90
+
+/** Décalage d'apparition d'une puce de catégorie (cascade plafonnée). */
+private fun chipDelay(index: Int): Int = 60 + 30 * index.coerceAtMost(8)
 
 /**
  * Saisie rapide ancrée en bas (au-dessus du clavier). Quand un nom est
@@ -88,6 +104,7 @@ fun QuickAddBar(
                 enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
                 exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom)
             ) {
+                val panel = this
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -126,9 +143,17 @@ fun QuickAddBar(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(categories, key = { it.id }) { category ->
+                            itemsIndexed(categories, key = { _, category -> category.id }) { index, category ->
                                 val selected = category.name == selectedCategory
                                 FilterChip(
+                                    // Les puces arrivent en cascade quand le panneau s'ouvre.
+                                    modifier = with(panel) {
+                                        Modifier.animateEnterExit(
+                                            enter = fadeIn(tween(CHIP_IN_MS, delayMillis = chipDelay(index))) +
+                                                scaleIn(tween(CHIP_IN_MS, delayMillis = chipDelay(index)), initialScale = 0.8f),
+                                            exit = fadeOut(tween(CHIP_OUT_MS))
+                                        )
+                                    },
                                     selected = selected,
                                     onClick = { onCategoryToggle(category.name) },
                                     label = { Text(category.name) },
@@ -170,13 +195,24 @@ fun QuickAddBar(
                         .weight(1f)
                         .focusRequester(focusRequester)
                 )
+                val addScale by animateFloatAsState(
+                    targetValue = if (canAdd) 1f else 0.88f,
+                    animationSpec = MagoSprings.press,
+                    label = "addScale"
+                )
                 FilledIconButton(
+                    shapes = IconButtonDefaults.shapes(),
                     onClick = {
                         onAdd()
                         focusRequester.requestFocus()
                     },
                     enabled = canAdd,
-                    modifier = Modifier.size(56.dp)
+                    modifier = Modifier
+                        .size(56.dp)
+                        .graphicsLayer {
+                            scaleX = addScale
+                            scaleY = addScale
+                        }
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = "Ajouter l’article")
                 }

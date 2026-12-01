@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -25,16 +25,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBasket
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import com.karelisio.mago.ui.LocalAppContainer
-import com.karelisio.mago.ui.components.rememberPermissionStatus
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
@@ -46,7 +46,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -69,13 +68,21 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.karelisio.mago.data.model.ListEntity
 import com.karelisio.mago.data.repo.ListSection
+import com.karelisio.mago.ui.LocalAppContainer
+import com.karelisio.mago.ui.LocalSplashGate
 import com.karelisio.mago.ui.components.CollectMessages
-import com.karelisio.mago.ui.components.MagoSnackbarHost
 import com.karelisio.mago.ui.components.ConfirmDialog
+import com.karelisio.mago.ui.components.MagoSnackbarHost
+import com.karelisio.mago.ui.components.MorphBlob
 import com.karelisio.mago.ui.components.NameDialog
 import com.karelisio.mago.ui.components.SyncIndicator
+import com.karelisio.mago.ui.components.rememberPermissionStatus
 import com.karelisio.mago.ui.magoViewModel
 import com.karelisio.mago.ui.navigation.sharedListBounds
+import com.karelisio.mago.ui.theme.CascadeState
+import com.karelisio.mago.ui.theme.LocalAnimationsEnabled
+import com.karelisio.mago.ui.theme.cascadeEnter
+import com.karelisio.mago.ui.theme.rememberCascadeState
 import com.karelisio.mago.ui.theme.toneColors
 import kotlinx.coroutines.delay
 import sh.calvin.reorderable.ReorderableItem
@@ -97,7 +104,7 @@ private fun SettingsButton(onClick: () -> Unit) {
         attention -> "Réglages (autorisation à vérifier)"
         else -> "Réglages"
     }
-    IconButton(onClick = onClick) {
+    IconButton(onClick = onClick, shapes = IconButtonDefaults.shapes()) {
         BadgedBox(badge = { if (attention) Badge() }) {
             Icon(Icons.Rounded.Settings, contentDescription = label)
         }
@@ -107,7 +114,7 @@ private fun SettingsButton(onClick: () -> Unit) {
 /** Écran d'accueil : listes du foyer groupées par type. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ListsScreen(onOpenList: (String) -> Unit, onOpenSettings: () -> Unit) {
+fun ListsScreen(onOpenList: (ListEntity) -> Unit, onOpenSettings: () -> Unit) {
     val viewModel = magoViewModel { ListsViewModel(it) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
@@ -117,7 +124,13 @@ fun ListsScreen(onOpenList: (String) -> Unit, onOpenSettings: () -> Unit) {
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val listState = rememberLazyListState()
-    val fabExpanded by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
+    // FAB étendu en haut de la liste et dès qu'on remonte ; replié en descendant.
+    val fabExpanded by remember {
+        derivedStateOf { !listState.canScrollBackward || listState.lastScrolledBackward }
+    }
+    val cascade = rememberCascadeState(contentShown = !state.loading)
+    val splashGate = LocalSplashGate.current
+    LaunchedEffect(state.loading) { if (!state.loading) splashGate?.markReady() }
 
     var showCreate by rememberSaveable { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ListEntity?>(null) }
@@ -180,6 +193,7 @@ fun ListsScreen(onOpenList: (String) -> Unit, onOpenSettings: () -> Unit) {
                 else -> ListsContent(
                     state = state,
                     listState = listState,
+                    cascade = cascade,
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
@@ -237,8 +251,9 @@ fun ListsScreen(onOpenList: (String) -> Unit, onOpenSettings: () -> Unit) {
 private fun ListsContent(
     state: ListsUiState,
     listState: androidx.compose.foundation.lazy.LazyListState,
+    cascade: CascadeState,
     contentPadding: PaddingValues,
-    onOpenList: (String) -> Unit,
+    onOpenList: (ListEntity) -> Unit,
     onRename: (ListEntity) -> Unit,
     onDelete: (ListEntity) -> Unit,
     onMove: (id: String, newIndex: Int) -> Unit
@@ -279,18 +294,21 @@ private fun ListsContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        var flatIndex = 0
         sections.forEach { section ->
+            val headerIndex = flatIndex++
+            val firstListIndex = flatIndex
+            flatIndex += section.lists.size
             item(key = "section:${section.type}", contentType = "header") {
-                SectionHeader(section, Modifier.animateItem())
+                SectionHeader(section, Modifier.animateItem().cascadeEnter(cascade, headerIndex))
             }
-            items(section.lists, key = { it.id }, contentType = { "list" }) { list ->
-                val index = section.lists.indexOf(list)
-                ReorderableItem(reorderState, key = list.id) { isDragging ->
+            itemsIndexed(section.lists, key = { _, list -> list.id }, contentType = { _, _ -> "list" }) { index, list ->
+                ReorderableItem(reorderState, key = list.id, modifier = Modifier.cascadeEnter(cascade, firstListIndex + index)) { isDragging ->
                     ListCard(
                         list = list,
                         remaining = state.remaining[list.id] ?: 0,
                         isDragging = isDragging,
-                        onClick = { onOpenList(list.id) },
+                        onClick = { onOpenList(list) },
                         onRename = { onRename(list) },
                         onDelete = if (list.ownerId == state.memberId) ({ onDelete(list) }) else null,
                         onMoveUp = if (index > 0) ({ onMove(list.id, index - 1) }) else null,
@@ -358,12 +376,12 @@ private fun EmptyLists(onCreate: () -> Unit, bottomPadding: androidx.compose.ui.
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(160.dp)
-                .clip(MaterialShapes.Cookie9Sided.toShape())
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center
+        MorphBlob(
+            start = MaterialShapes.Cookie9Sided,
+            end = MaterialShapes.SoftBurst,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            animate = LocalAnimationsEnabled.current,
+            modifier = Modifier.size(160.dp)
         ) {
             Icon(
                 Icons.Rounded.ShoppingBasket,
@@ -375,7 +393,7 @@ private fun EmptyLists(onCreate: () -> Unit, bottomPadding: androidx.compose.ui.
         Spacer(Modifier.height(8.dp))
         Text(
             "Aucune liste pour l’instant",
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.headlineSmallEmphasized,
             textAlign = TextAlign.Center
         )
         Text(
@@ -384,7 +402,7 @@ private fun EmptyLists(onCreate: () -> Unit, bottomPadding: androidx.compose.ui.
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
-        Button(onClick = onCreate, modifier = Modifier.heightIn(min = 56.dp)) {
+        Button(onClick = onCreate, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 56.dp)) {
             Icon(Icons.Rounded.Add, contentDescription = null)
             Spacer(Modifier.size(8.dp))
             Text("Créer une liste")

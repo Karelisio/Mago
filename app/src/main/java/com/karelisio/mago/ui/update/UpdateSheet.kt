@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.karelisio.mago.ui.update
 
 import android.content.Context
@@ -21,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -243,10 +246,10 @@ private fun SheetButtons(secondary: Pair<String, () -> Unit>?, primary: Pair<Str
         verticalAlignment = Alignment.CenterVertically
     ) {
         secondary?.let { (label, onClick) ->
-            TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp)) { Text(label) }
+            TextButton(shapes = ButtonDefaults.shapes(), onClick = onClick, modifier = Modifier.heightIn(min = 48.dp)) { Text(label) }
         }
         primary?.let { (label, onClick) ->
-            Button(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp)) { Text(label) }
+            Button(shapes = ButtonDefaults.shapes(), onClick = onClick, modifier = Modifier.heightIn(min = 48.dp)) { Text(label) }
         }
     }
 }

@@ -50,5 +50,7 @@ class ListOrderingTest {
         assertEquals("Rien à acheter", remainingLabel(0))
         assertEquals("1 article à acheter", remainingLabel(1))
         assertEquals("12 articles à acheter", remainingLabel(12))
+        assertEquals("article à acheter", remainingSuffix(1))
+        assertEquals("articles à acheter", remainingSuffix(3))
     }
 }

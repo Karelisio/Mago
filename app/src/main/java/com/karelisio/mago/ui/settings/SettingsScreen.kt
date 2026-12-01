@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.karelisio.mago.ui.settings
 
 import androidx.compose.animation.AnimatedVisibility
@@ -8,20 +10,15 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import com.karelisio.mago.data.model.ListEntity
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.draw.clip
-import androidx.compose.material3.RadioButton
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -44,6 +41,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.LargeFlexibleTopAppBar
@@ -51,6 +49,7 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -67,23 +66,27 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.karelisio.mago.data.model.Category
 import com.karelisio.mago.data.model.CategoryKind
+import com.karelisio.mago.data.model.ListEntity
 import com.karelisio.mago.data.model.SyncErrorEntity
 import com.karelisio.mago.ui.components.CollectMessages
+import com.karelisio.mago.ui.components.ConfirmDialog
 import com.karelisio.mago.ui.components.MagoSnackbarHost
 import com.karelisio.mago.ui.components.SwitchRow
 import com.karelisio.mago.ui.components.rememberPermissionStatus
-import com.karelisio.mago.ui.components.ConfirmDialog
 import com.karelisio.mago.ui.formatLogDate
 import com.karelisio.mago.ui.magoViewModel
 import com.karelisio.mago.ui.modifications
@@ -126,7 +129,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             LargeFlexibleTopAppBar(
                 title = { Text("Réglages") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(shapes = IconButtonDefaults.shapes(), onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Retour")
                     }
                 },
@@ -220,11 +223,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Button(
+                    shapes = ButtonDefaults.shapes(),
                     onClick = { viewModel.requestCode(forMe = false) },
                     enabled = !codeBusy,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) { Text("Code pour l’autre personne") }
                 OutlinedButton(
+                    shapes = ButtonDefaults.shapes(),
                     onClick = { viewModel.requestCode(forMe = true) },
                     enabled = !codeBusy,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -259,6 +264,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 )
                 val busy = leave == LeaveStep.Flushing || leave == LeaveStep.Leaving
                 FilledTonalButton(
+                    shapes = ButtonDefaults.shapes(),
                     onClick = viewModel::startLeave,
                     enabled = !busy,
                     colors = ButtonDefaults.filledTonalButtonColors(
@@ -469,6 +475,7 @@ private fun CategoryManager(
             modifier = Modifier.weight(1f)
         )
         FilledTonalButton(
+            shapes = ButtonDefaults.shapes(),
             onClick = submit,
             enabled = name.isNotBlank(),
             modifier = Modifier.padding(top = 4.dp).heightIn(min = 48.dp)
@@ -493,7 +500,7 @@ private fun SyncSettings(
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
     if (pending > 0) {
-        TextButton(onClick = onReset) {
+        TextButton(shapes = ButtonDefaults.shapes(), onClick = onReset) {
             Text("Vider la file", color = MaterialTheme.colorScheme.error)
         }
     }
@@ -512,6 +519,6 @@ private fun SyncSettings(
                 Text(error.message, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        TextButton(onClick = onClearErrors) { Text("Effacer le journal") }
+        TextButton(shapes = ButtonDefaults.shapes(), onClick = onClearErrors) { Text("Effacer le journal") }
     }
 }

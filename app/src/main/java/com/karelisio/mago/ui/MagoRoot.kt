@@ -7,6 +7,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -31,6 +32,10 @@ fun MagoRoot() {
     // Fixé au démarrage : la reprise Capacitor a lieu dans MagoApp.onCreate.
     val migrated = remember { container.sessionStore.migratedFromCapacitor }
     val screen = rootScreen(hasSession = session != null, migratedFromCapacitor = migrated, onboardingDone = onboardingDone)
+    // Onboarding / appairage : rien à charger, le splash peut partir. L'appli
+    // appairée libère le splash à la première émission de ses listes.
+    val splashGate = LocalSplashGate.current
+    LaunchedEffect(screen) { if (screen != RootScreen.APP) splashGate?.markReady() }
     Box(Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = screen,

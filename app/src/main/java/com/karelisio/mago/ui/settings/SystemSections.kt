@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.karelisio.mago.ui.settings
 
 import androidx.compose.animation.AnimatedContent
@@ -15,6 +17,7 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -123,7 +126,7 @@ fun UpdateSettings(
                 )
                 is UpdateCheckState.Available -> {
                     Text("Version ${current.info.tag} disponible.", style = MaterialTheme.typography.bodyLarge)
-                    Button(onClick = onShow, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Button(shapes = ButtonDefaults.shapes(), onClick = onShow, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text("Voir la mise à jour")
                     }
                 }
@@ -136,6 +139,7 @@ fun UpdateSettings(
         }
     }
     OutlinedButton(
+        shapes = ButtonDefaults.shapes(),
         onClick = onCheck,
         enabled = state != UpdateCheckState.Checking,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)

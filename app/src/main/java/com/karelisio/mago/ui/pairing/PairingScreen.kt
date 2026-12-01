@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.karelisio.mago.ui.pairing
 
 import androidx.compose.animation.AnimatedVisibility
@@ -25,13 +27,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -64,7 +67,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.karelisio.mago.R
+import com.karelisio.mago.ui.components.MorphBlob
 import com.karelisio.mago.ui.magoViewModel
+import com.karelisio.mago.ui.theme.LocalAnimationsEnabled
 
 /** Premier lancement (ou après avoir quitté le foyer) : créer le foyer ou le rejoindre avec un code. */
 @Composable
@@ -98,12 +103,12 @@ private fun PairingContent(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(112.dp)
-                    .clip(MaterialShapes.Cookie12Sided.toShape())
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
+            MorphBlob(
+                start = MaterialShapes.Cookie12Sided,
+                end = MaterialShapes.Cookie9Sided,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                animate = LocalAnimationsEnabled.current,
+                modifier = Modifier.size(112.dp)
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_launcher_monochrome),
@@ -115,7 +120,7 @@ private fun PairingContent(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     "Mago",
-                    style = MaterialTheme.typography.displayMedium,
+                    style = MaterialTheme.typography.displayMediumEmphasized,
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
@@ -147,6 +152,7 @@ private fun PairingContent(
                         onDone = onJoin
                     )
                     Button(
+                        shapes = ButtonDefaults.shapes(),
                         onClick = onJoin,
                         enabled = state.busy == null && codeState.text.length == CODE_LENGTH,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
@@ -179,6 +185,7 @@ private fun PairingContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     FilledTonalButton(
+                        shapes = ButtonDefaults.shapes(),
                         onClick = onCreate,
                         enabled = state.busy == null,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)

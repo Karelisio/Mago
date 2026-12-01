@@ -1,6 +1,7 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.karelisio.mago.ui.importer
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -26,14 +27,15 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
@@ -41,6 +43,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
@@ -81,6 +84,8 @@ import com.karelisio.mago.importer.pickDefaultTarget
 import com.karelisio.mago.importer.planImport
 import com.karelisio.mago.ui.components.LocalAppSnackbarHostState
 import com.karelisio.mago.ui.components.SwitchRow
+import com.karelisio.mago.ui.components.predictiveBack
+import com.karelisio.mago.ui.components.rememberPredictiveBack
 import com.karelisio.mago.ui.lists.PRIVATE_LIST_HINT
 import com.karelisio.mago.ui.plural
 import kotlinx.coroutines.flow.Flow
@@ -131,14 +136,15 @@ fun planHint(entry: PlannedEntry?, index: Int): String? {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ImportLoadingScreen(pending: PendingImport, queuedCount: Int, onCancel: () -> Unit) {
-    BackHandler(onBack = onCancel)
+    val back = rememberPredictiveBack(onBack = onCancel)
     Scaffold(
+        modifier = Modifier.predictiveBack(back),
         topBar = {
             MediumFlexibleTopAppBar(
                 title = { Text(articlesTitle(pending.payload.items.size)) },
                 subtitle = { Text(importSubtitle(pending.payload.source, queuedCount)) },
                 navigationIcon = {
-                    IconButton(onClick = onCancel) { Icon(Icons.Rounded.Close, contentDescription = "Annuler l’import") }
+                    IconButton(shapes = IconButtonDefaults.shapes(), onClick = onCancel) { Icon(Icons.Rounded.Close, contentDescription = "Annuler l’import") }
                 }
             )
         }
@@ -152,7 +158,7 @@ fun ImportLoadingScreen(pending: PendingImport, queuedCount: Int, onCancel: () -
         ) {
             LoadingIndicator(Modifier.size(56.dp))
             Text("Chargement des listes…", style = MaterialTheme.typography.bodyLarge)
-            TextButton(onClick = onCancel) { Text("Annuler") }
+            TextButton(shapes = ButtonDefaults.shapes(), onClick = onCancel) { Text("Annuler") }
         }
     }
 }
@@ -176,7 +182,7 @@ fun ImportConfirmScreen(
     onConfirm: (ImportArgs) -> Unit
 ) {
     val payload = pending.payload
-    BackHandler(onBack = onCancel)
+    val back = rememberPredictiveBack(onBack = onCancel)
 
     // Cible calculée une fois à l'ouverture : elle ne change pas sous les
     // doigts si les listes se rafraîchissent.
@@ -226,13 +232,15 @@ fun ImportConfirmScreen(
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = Modifier
+            .predictiveBack(back)
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             MediumFlexibleTopAppBar(
                 title = { Text(articlesTitle(payload.items.size)) },
                 subtitle = { Text(importSubtitle(payload.source, queuedCount)) },
                 navigationIcon = {
-                    IconButton(onClick = onCancel) { Icon(Icons.Rounded.Close, contentDescription = "Annuler l’import") }
+                    IconButton(shapes = IconButtonDefaults.shapes(), onClick = onCancel) { Icon(Icons.Rounded.Close, contentDescription = "Annuler l’import") }
                 },
                 scrollBehavior = scrollBehavior
             )
@@ -254,8 +262,8 @@ fun ImportConfirmScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
                     )
-                    TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) { Text("Annuler") }
-                    Button(onClick = ::confirm, enabled = canConfirm, modifier = Modifier.heightIn(min = 48.dp)) {
+                    TextButton(shapes = ButtonDefaults.shapes(), onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) { Text("Annuler") }
+                    Button(shapes = ButtonDefaults.shapes(), onClick = ::confirm, enabled = canConfirm, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("Importer (${selected.size})")
                     }
                 }
@@ -457,7 +465,7 @@ private fun SelectBar(payload: ImportPayload, selected: Set<Int>, onSelectAll: (
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.weight(1f)
         )
-        TextButton(onClick = { onSelectAll(!allSelected) }) {
+        TextButton(shapes = ButtonDefaults.shapes(), onClick = { onSelectAll(!allSelected) }) {
             Text(if (allSelected) "Tout décocher" else "Tout cocher")
         }
     }
