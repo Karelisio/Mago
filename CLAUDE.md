@@ -125,8 +125,8 @@ encore côté cloud mais n'est plus utilisé ; son code a été retiré du repo
   `VITE_API_URL` n'existe pas.
 - **Appairage** : `POST /pair/create` (nouveau foyer), `POST /pair/code`
   (code 6 chiffres, 10 min, usage unique ; `for_me: true` = même membre),
-  `POST /pair/join` (10 échecs / 10 min / IP max). Les codes de la migration
-  Supabase sont des codes `member_id` valables 7 jours.
+  `POST /pair/join` (10 échecs / 10 min / IP max). Pas de migration des
+  données Supabase : le foyer a été recréé à vide.
 - Tester en local : `cd worker && npx wrangler d1 migrations apply mago-db
   --local && npm run dev`, puis l'app avec `VITE_API_URL=http://127.0.0.1:8787`.
   Attention, l'anti force brute de `/pair/join` compte aussi les essais de

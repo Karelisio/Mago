@@ -88,10 +88,6 @@ Sans SDK Android dans l'environnement de dev, seule la structure des fichiers g�
 
 - `FCM_SERVICE_ACCOUNT` : JSON complet du compte de service Firebase, posé par la CI depuis le secret GitHub du même nom (ou `npx wrangler secret put FCM_SERVICE_ACCOUNT` dans `worker/`), jamais dans le repo.
 
-### Migration depuis Supabase (une fois)
-
-`scripts/migrate-supabase-to-d1.mjs` exporte les données Supabase (lecture seule, `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` en variables locales) vers `migration/supabase-export.sql` (gitignoré), à importer avec `wrangler d1 execute mago-db --remote --file=…`. Il affiche un code de réclamation par personne, à saisir sur son téléphone (« Rejoindre un foyer ») pour retrouver ses listes, privées comprises.
-
 ## Structure du projet
 
 ```
