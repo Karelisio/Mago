@@ -119,7 +119,10 @@ encore côté cloud mais n'est plus utilisé ; son code a été retiré du repo
   message avec son aperçu de widget, max 3) ou `{type:"sync"}` seul
   (catégories, liste supprimée) aux autres appareils du foyer. Jeton purgé
   (mis à NULL) sur 404 / `UNREGISTERED`. Secret `FCM_SERVICE_ACCOUNT` (JSON
-  du compte de service, `project_id` lu dedans).
+  du compte de service, `project_id` lu dedans), recopié depuis le secret
+  GitHub du même nom par `worker-deploy.yml`. L'APK déduit l'URL du Worker du
+  sous-domaine workers.dev du compte (`android-release.yml`) si le secret
+  `VITE_API_URL` n'existe pas.
 - **Appairage** : `POST /pair/create` (nouveau foyer), `POST /pair/code`
   (code 6 chiffres, 10 min, usage unique ; `for_me: true` = même membre),
   `POST /pair/join` (10 échecs / 10 min / IP max). Les codes de la migration

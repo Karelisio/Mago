@@ -26,7 +26,6 @@ jobs:
         working-directory: worker
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -47,6 +46,13 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      # Facultatif : sans CLOUDFLARE_ACCOUNT_ID, wrangler prend le seul compte
+      # accessible par le jeton.
+      - name: Configure account
+        env:
+          ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: if [ -n "$ACCOUNT_ID" ]; then echo "CLOUDFLARE_ACCOUNT_ID=$ACCOUNT_ID" >> "$GITHUB_ENV"; fi
+
       # Déploiement seulement depuis main (une PR ne fait que vérifier).
       - name: Apply D1 migrations
         if: github.ref == 'refs/heads/main'
@@ -55,3 +61,16 @@ jobs:
       - name: Deploy
         if: github.ref == 'refs/heads/main'
         run: npx wrangler deploy
+
+      # Compte de service Firebase (JSON) : secret GitHub FCM_SERVICE_ACCOUNT
+      # recopié en secret du Worker à chaque déploiement (idempotent).
+      - name: Set FCM secret
+        if: github.ref == 'refs/heads/main'
+        env:
+          FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FCM_SERVICE_ACCOUNT" ]; then
+            echo "::warning::Secret GitHub FCM_SERVICE_ACCOUNT absent : pas de push FCM."
+            exit 0
+          fi
+          printf '%s' "$FCM_SERVICE_ACCOUNT" | npx wrangler secret put FCM_SERVICE_ACCOUNT

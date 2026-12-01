@@ -43,10 +43,35 @@ jobs:
           BASE=$(node -p "require('./package.json').version")
           echo "tag=v${BASE}-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
 
+      # URL du Worker : secret VITE_API_URL s'il existe, sinon déduite du
+      # sous-domaine workers.dev du compte Cloudflare (mago-api.<sous-domaine>.workers.dev).
+      - name: Resolve API URL
+        id: api
+        env:
+          VITE_API_URL: ${{ secrets.VITE_API_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          URL="$VITE_API_URL"
+          if [ -z "$URL" ] && [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+            CF="https://api.cloudflare.com/client/v4"
+            AUTH="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+            ACC="$CLOUDFLARE_ACCOUNT_ID"
+            [ -n "$ACC" ] || ACC=$(curl -fsS -H "$AUTH" "$CF/accounts" | jq -r '.result[0].id')
+            SUB=$(curl -fsS -H "$AUTH" "$CF/accounts/$ACC/workers/subdomain" | jq -r '.result.subdomain')
+            [ -n "$SUB" ] && [ "$SUB" != "null" ] && URL="https://mago-api.$SUB.workers.dev"
+          fi
+          if [ -z "$URL" ]; then
+            echo "::error::Ni VITE_API_URL ni CLOUDFLARE_API_TOKEN : URL du Worker inconnue."
+            exit 1
+          fi
+          echo "URL du Worker : $URL"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+
       - name: Build web app
         run: npm run build
         env:
-          VITE_API_URL: ${{ secrets.VITE_API_URL }}
+          VITE_API_URL: ${{ steps.api.outputs.url }}
           VITE_APP_VERSION: ${{ steps.version.outputs.tag }}
 
       - name: Add Android platform

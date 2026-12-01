@@ -78,14 +78,15 @@ Sans SDK Android dans l'environnement de dev, seule la structure des fichiers g�
 
 ### Secrets nécessaires (GitHub Actions)
 
-- `VITE_API_URL`
-- `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` (déploiement du Worker)
+- `CLOUDFLARE_API_TOKEN` (déploiement du Worker ; sert aussi à déduire l'URL du Worker pour l'APK) — `CLOUDFLARE_ACCOUNT_ID` facultatif (jeton à plusieurs comptes)
+- `FCM_SERVICE_ACCOUNT` : JSON du compte de service Firebase, recopié en secret du Worker par `worker-deploy.yml`
+- `VITE_API_URL` facultatif (sinon `https://mago-api.<sous-domaine>.workers.dev`)
 - `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` (signature APK)
 - `GOOGLE_SERVICES_JSON` (base64 du fichier Firebase, pour FCM)
 
 ### Secret du Worker
 
-- `FCM_SERVICE_ACCOUNT` : JSON complet du compte de service Firebase (`npx wrangler secret put FCM_SERVICE_ACCOUNT` dans `worker/`), jamais dans le repo.
+- `FCM_SERVICE_ACCOUNT` : JSON complet du compte de service Firebase, posé par la CI depuis le secret GitHub du même nom (ou `npx wrangler secret put FCM_SERVICE_ACCOUNT` dans `worker/`), jamais dans le repo.
 
 ### Migration depuis Supabase (une fois)
 
