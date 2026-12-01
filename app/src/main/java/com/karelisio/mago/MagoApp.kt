@@ -28,5 +28,8 @@ class MagoApp : Application() {
         container.syncTriggers.start(ProcessLifecycleOwner.get())
         // Jeton FCM envoyé au Worker si besoin (démarrage appairé, puis à chaque appairage).
         container.pushTokens.start()
+        // Widget redessiné après chaque modification locale ou sync, y compris
+        // processus réveillé en arrière-plan (push, WorkManager).
+        container.widgetUpdater.start()
     }
 }

@@ -3,4 +3,9 @@
     <color name="ic_launcher_background">#FFDBC7</color>
     <!-- Fond de fenêtre avant le premier rendu Compose (= surface du thème). -->
     <color name="window_background">#FFFBF8</color>
+    <!-- Widget (thème clair, avant Android 12). -->
+    <color name="mago_widget_on_surface">#201A15</color>
+    <color name="mago_widget_on_surface_variant">#53433A</color>
+    <color name="mago_widget_gradient_start">#FFDBC7</color>
+    <color name="mago_widget_gradient_end">#FFFBF8</color>
 </resources>

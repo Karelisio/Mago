@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Aperçu statique du widget dans le sélecteur (Android 12+, previewLayout). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/mago_widget_background"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/widget_preview_title"
+        android:textColor="@color/mago_widget_on_surface"
+        android:textSize="18sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
+        android:text="@string/widget_preview_count"
+        android:textColor="@color/mago_widget_on_surface_variant"
+        android:textSize="13sp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:drawablePadding="12dp"
+        android:gravity="center_vertical"
+        android:paddingVertical="4dp"
+        android:text="@string/widget_preview_item_1"
+        android:textColor="@color/mago_widget_on_surface"
+        android:textSize="15sp"
+        android:drawableStart="@drawable/mago_widget_check_off" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:drawablePadding="12dp"
+        android:gravity="center_vertical"
+        android:paddingVertical="4dp"
+        android:text="@string/widget_preview_item_2"
+        android:textColor="@color/mago_widget_on_surface"
+        android:textSize="15sp"
+        android:drawableStart="@drawable/mago_widget_check_off" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:drawablePadding="12dp"
+        android:gravity="center_vertical"
+        android:paddingVertical="4dp"
+        android:text="@string/widget_preview_item_3"
+        android:textColor="@color/mago_widget_on_surface"
+        android:textSize="15sp"
+        android:drawableStart="@drawable/mago_widget_check_off" />
+</LinearLayout>

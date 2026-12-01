@@ -56,5 +56,19 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+
+        <!-- Widget écran d'accueil (Jetpack Glance). exported : le lanceur
+             doit pouvoir lui envoyer APPWIDGET_UPDATE. -->
+        <receiver
+            android:name=".widget.MagoWidgetReceiver"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mago_widget_info" />
+        </receiver>
     </application>
 </manifest>

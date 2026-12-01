@@ -15,6 +15,13 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import com.karelisio.mago.data.model.ListEntity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -83,7 +90,7 @@ import com.karelisio.mago.ui.modifications
 import com.karelisio.mago.ui.plural
 import com.karelisio.mago.ui.theme.ThemeMode
 
-/** Réglages : thème, catégories, import, foyer, synchronisation, quitter le foyer. */
+/** Réglages : thème, catégories, import, widget, foyer, synchronisation, quitter le foyer. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
@@ -99,6 +106,8 @@ fun SettingsScreen(onBack: () -> Unit) {
     val syncErrors by viewModel.syncErrors.collectAsStateWithLifecycle()
     val leave by viewModel.leave.collectAsStateWithLifecycle()
     val importAutoConfirm by viewModel.importAutoConfirm.collectAsStateWithLifecycle()
+    val widgetLists by viewModel.widgetLists.collectAsStateWithLifecycle()
+    val widgetListId by viewModel.widgetListId.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     CollectMessages(viewModel.messages, snackbarHostState)
 
@@ -172,6 +181,14 @@ fun SettingsScreen(onBack: () -> Unit) {
                     subtitle = "Ajoute directement à la liste proposée, sans écran de confirmation. « Annuler » reste possible quelques secondes.",
                     checked = importAutoConfirm,
                     onCheckedChange = viewModel::setImportAutoConfirm
+                )
+            }
+
+            SettingsSection("Widget") {
+                WidgetListPicker(
+                    lists = widgetLists,
+                    selectedId = widgetListId,
+                    onSelect = viewModel::setWidgetListId
                 )
             }
 
@@ -325,6 +342,46 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    }
+}
+
+/**
+ * Liste affichée par le widget de l'écran d'accueil : automatique (la plus
+ * ancienne) ou une liste précise. Une liste choisie puis supprimée retombe
+ * sur « Automatique ».
+ */
+@Composable
+private fun WidgetListPicker(lists: List<ListEntity>, selectedId: String?, onSelect: (String?) -> Unit) {
+    val effective = selectedId?.takeIf { id -> lists.any { it.id == id } }
+    Text(
+        "Liste affichée par le widget Mago de l’écran d’accueil (préférence propre à ce téléphone).",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Column(Modifier.selectableGroup()) {
+        WidgetListOption("Automatique (la plus ancienne)", selected = effective == null) { onSelect(null) }
+        for (list in lists) {
+            WidgetListOption(
+                label = if (list.isPrivate) "${list.name} (privée)" else list.name,
+                selected = effective == list.id
+            ) { onSelect(list.id) }
+        }
+    }
+}
+
+@Composable
+private fun WidgetListOption(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.size(12.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

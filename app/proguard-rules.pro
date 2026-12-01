@@ -32,6 +32,12 @@
 -keep class * extends androidx.room.RoomDatabase { <init>(); }
 -keep @androidx.room.Entity class * { *; }
 
+# --- Glance (widget) -----------------------------------------------------------
+# Les ActionCallback sont instanciés par réflexion (nom de classe gardé dans le
+# PendingIntent). La règle de glance-appwidget garde la classe mais pas son
+# constructeur en mode complet R8 : sans lui, cocher depuis le widget échouerait.
+-keep class * extends androidx.glance.appwidget.action.ActionCallback { <init>(); }
+
 # --- Firebase Messaging --------------------------------------------------------
 # Le service FCM est déclaré dans le manifest (gardé par AAPT) ; rien de plus.
 

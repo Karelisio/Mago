@@ -4,6 +4,7 @@ import androidx.lifecycle.viewModelScope
 import com.karelisio.mago.data.AppContainer
 import com.karelisio.mago.data.api.MeResponse
 import com.karelisio.mago.data.model.Category
+import com.karelisio.mago.data.model.ListEntity
 import com.karelisio.mago.data.model.CategoryKind
 import com.karelisio.mago.data.model.RefusedException
 import com.karelisio.mago.data.model.SyncErrorEntity
@@ -82,6 +83,17 @@ class SettingsViewModel(private val container: AppContainer) : MagoViewModel() {
     val importAutoConfirm: StateFlow<Boolean> = prefs.importAutoConfirm
 
     fun setImportAutoConfirm(value: Boolean) = prefs.setImportAutoConfirm(value)
+
+    // --- Widget -----------------------------------------------------------
+
+    /** Listes vivantes proposées pour le widget (par `created_at`, comme son choix automatique). */
+    val widgetLists: StateFlow<List<ListEntity>> = repository.lists
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Liste choisie pour le widget (null = automatique : la plus ancienne). */
+    val widgetListId: StateFlow<String?> = prefs.widgetListId
+
+    fun setWidgetListId(id: String?) = prefs.setWidgetListId(id)
 
     // --- Catégories -------------------------------------------------------
 

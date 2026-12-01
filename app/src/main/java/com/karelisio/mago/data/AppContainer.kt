@@ -18,6 +18,9 @@ import com.karelisio.mago.importer.ImportCoordinator
 import com.karelisio.mago.push.PushTokenManager
 import com.karelisio.mago.push.fetchFcmToken
 import com.karelisio.mago.push.isFirebaseReady
+import com.karelisio.mago.widget.ListOpenRequests
+import com.karelisio.mago.widget.WidgetData
+import com.karelisio.mago.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,6 +52,7 @@ class AppContainer(context: Context) {
             store.addWipeListener { prefsStore.clearHouseholdPrefs() }
             store.addWipeListener { syncScheduler.cancelAll() }
             store.addWipeListener { pushTokens.clearSent() }
+            store.addWipeListener { listOpenRequests.clear() }
         }
     }
 
@@ -114,6 +118,22 @@ class AppContainer(context: Context) {
             sendToken = { apiClient.putFcmToken(it) }
         )
     }
+
+    /** État du widget écran d'accueil, lu dans Room. */
+    val widgetData: WidgetData by lazy {
+        WidgetData(
+            paired = sessionStore.session.map { it != null },
+            widgetListId = prefsStore.widgetListId,
+            lists = repository.lists,
+            items = repository::items
+        )
+    }
+
+    /** Redessine le widget à chaque changement de [widgetData]. */
+    val widgetUpdater: WidgetUpdater by lazy { WidgetUpdater(appContext, widgetData.state, appScope) }
+
+    /** Liste à ouvrir demandée par le widget (tap sur son nom). */
+    val listOpenRequests: ListOpenRequests by lazy { ListOpenRequests() }
 
     /** Deep links mago://import reçus (file d'attente, rejeux bloqués). */
     val importCoordinator: ImportCoordinator by lazy { ImportCoordinator(prefsStore) }

@@ -16,6 +16,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.karelisio.mago.ui.LocalAppContainer
 import com.karelisio.mago.ui.MagoRoot
 import com.karelisio.mago.ui.theme.MagoTheme
+import com.karelisio.mago.widget.WidgetLaunch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -26,7 +27,11 @@ class MainActivity : ComponentActivity() {
         val container = (application as MagoApp).container
         // Toute livraison dans onCreate compte comme « au lancement » : c'est
         // là qu'Android rejoue l'intent d'origine après la mort du processus.
-        handleImportIntent(intent, fromLaunch = true)
+        // Recréation (rotation, retour après la mort du processus) : l'intent
+        // d'origine est relivré, la liste demandée par le widget a déjà été ouverte.
+        if (!handleWidgetIntent(intent, restored = savedInstanceState != null)) {
+            handleImportIntent(intent, fromLaunch = true)
+        }
         setContent {
             val themeMode by container.prefsStore.theme.collectAsStateWithLifecycle()
             val dark = themeMode.isDark(isSystemInDarkTheme())
@@ -50,7 +55,18 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleImportIntent(intent, fromLaunch = false)
+        if (!handleWidgetIntent(intent, restored = false)) handleImportIntent(intent, fromLaunch = false)
+    }
+
+    /** Tap sur le nom de la liste dans le widget → cette liste. Renvoie true si l'intent venait du widget. */
+    private fun handleWidgetIntent(intent: Intent?, restored: Boolean): Boolean {
+        val listId = WidgetLaunch.listIdFrom(intent) ?: return false
+        val container = (application as MagoApp).container
+        val fromHistory = intent!!.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (!restored && !fromHistory && container.sessionStore.session.value != null) {
+            container.listOpenRequests.request(listId)
+        }
+        return true
     }
 
     /** Deep link mago://import → file d'imports (les autres URL sont ignorées). */

@@ -4,4 +4,10 @@
     <string name="sync_channel_name">Synchronisation</string>
     <string name="sync_channel_description">Synchronisation des listes en arrière-plan (Android 11 et plus ancien)</string>
     <string name="sync_notification_text">Synchronisation des listes…</string>
+    <string name="widget_description">Ta liste de courses</string>
+    <string name="widget_preview_title">Courses</string>
+    <string name="widget_preview_count">3 restants</string>
+    <string name="widget_preview_item_1">Pain</string>
+    <string name="widget_preview_item_2">Tomates</string>
+    <string name="widget_preview_item_3">Lait</string>
 </resources>

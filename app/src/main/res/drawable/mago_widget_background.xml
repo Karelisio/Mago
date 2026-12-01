@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fond du widget (avant Android 12) : dégradé terracotta, coins 24dp.
+     Android 12+ : drawable-v31/ (rayon système, couleurs dynamiques). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="135"
+        android:endColor="@color/mago_widget_gradient_end"
+        android:startColor="@color/mago_widget_gradient_start"
+        android:type="linear" />
+    <corners android:radius="24dp" />
+</shape>
