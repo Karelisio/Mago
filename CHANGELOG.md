@@ -1,5 +1,10 @@
 # Journal des modifications
 
+## [1.0.1] - 2026-12-02
+
+- **Widget** : corrige l'erreur « Impossible d'afficher le contenu » dès que la liste contenait des articles.
+  Si un ancien widget affiche encore une erreur, retire-le et repose-le.
+
 ## [1.0.0] - 2026-12-01
 
 Mago devient une vraie appli Android native : plus rapide, plus fluide, et

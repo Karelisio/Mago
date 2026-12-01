@@ -329,5 +329,7 @@ private fun ItemRow(item: WidgetItem) {
     }
 }
 
-private const val HIDDEN_ROW_ID = Long.MIN_VALUE
-private const val BOTTOM_SPACER_ID = Long.MIN_VALUE + 1
+// Ids négatifs proches de 0 : jamais produits par stableItemId (>= 0), et hors de la plage
+// réservée par Glance (< -2^62, dont Long.MIN_VALUE + 1 : exception, widget en erreur).
+private const val HIDDEN_ROW_ID = -1L
+private const val BOTTOM_SPACER_ID = -2L
