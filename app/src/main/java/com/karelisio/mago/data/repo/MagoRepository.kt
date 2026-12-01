@@ -43,6 +43,10 @@ class MagoRepository(
 
     fun list(id: String): Flow<ListEntity?> = db.listDao().observe(id)
 
+    /** Articles restants (vivants, non cochés) par id de liste ; absente = 0. */
+    val remainingCounts: Flow<Map<String, Int>> =
+        db.itemDao().observeRemainingCounts().map { rows -> rows.associate { it.listId to it.remaining } }
+
     /** Articles vivants d'une liste, triés (catégorie puis nom). */
     fun items(listId: String): Flow<List<ItemEntity>> =
         db.itemDao().observeLive(listId).map { it.sortedWith(itemComparator(collator)) }
@@ -189,6 +193,16 @@ class MagoRepository(
                     updatedAt = isoTimestamp()
                 )
             )
+        }
+    }
+
+    /** Suppression douce d'un article (feuille d'édition). */
+    suspend fun deleteItem(id: String) {
+        val me = requireMember()
+        write {
+            val item = db.itemDao().get(id)?.takeIf { it.deletedAt == null } ?: return@write
+            val now = isoTimestamp()
+            saveItem(item.copy(deletedAt = now, lastModifiedBy = me, updatedAt = now))
         }
     }
 

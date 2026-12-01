@@ -2,6 +2,7 @@ package com.karelisio.mago
 
 import android.app.Application
 import android.util.Log
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.karelisio.mago.data.AppContainer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -24,5 +25,6 @@ class MagoApp : Application() {
                 Log.e("MagoApp", "Reprise Capacitor échouée", e)
             }
         }
+        container.syncTriggers.start(ProcessLifecycleOwner.get())
     }
 }

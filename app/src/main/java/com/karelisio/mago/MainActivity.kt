@@ -7,11 +7,14 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import com.karelisio.mago.ui.PlaceholderScreen
+import com.karelisio.mago.ui.LocalAppContainer
+import com.karelisio.mago.ui.MagoRoot
 import com.karelisio.mago.ui.theme.MagoTheme
-import com.karelisio.mago.ui.theme.ThemeMode
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -19,8 +22,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
+        val container = (application as MagoApp).container
         setContent {
-            val themeMode = ThemeMode.SYSTEM
+            val themeMode by container.prefsStore.theme.collectAsStateWithLifecycle()
             val dark = themeMode.isDark(isSystemInDarkTheme())
             // Icônes des barres système selon le thème effectif (préférence
             // de l'appli, sinon système), réappliqué à chaque changement.
@@ -31,8 +35,10 @@ class MainActivity : ComponentActivity() {
                 )
                 onDispose {}
             }
-            MagoTheme(themeMode = themeMode) {
-                PlaceholderScreen()
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                MagoTheme(themeMode = themeMode) {
+                    MagoRoot()
+                }
             }
         }
     }

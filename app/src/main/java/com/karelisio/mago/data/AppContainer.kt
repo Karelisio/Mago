@@ -5,13 +5,16 @@ import com.karelisio.mago.BuildConfig
 import com.karelisio.mago.data.api.ApiClient
 import com.karelisio.mago.data.db.MagoDatabase
 import com.karelisio.mago.data.legacy.CapacitorMigration
+import com.karelisio.mago.data.prefs.PrefsStore
 import com.karelisio.mago.data.prefs.SessionStore
 import com.karelisio.mago.data.repo.MagoRepository
 import com.karelisio.mago.data.sync.SyncManager
 import com.karelisio.mago.data.sync.SyncQueue
+import com.karelisio.mago.data.sync.SyncTriggers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -33,7 +36,15 @@ class AppContainer(context: Context) {
             api = { apiClient },
             flushSync = { syncManager.flush() },
             wipeData = { withContext(Dispatchers.IO) { database.clearAllTables() } }
-        )
+        ).also { store ->
+            // Quitter le foyer : préférences liées au foyer effacées aussi.
+            store.addWipeListener { prefsStore.clearHouseholdPrefs() }
+        }
+    }
+
+    /** Préférences de l'appareil (thème, derniers choix, liste du widget). */
+    val prefsStore: PrefsStore by lazy {
+        PrefsStore(appContext.getSharedPreferences(PrefsStore.PREFS_NAME, Context.MODE_PRIVATE))
     }
 
     val apiClient: ApiClient by lazy {
@@ -63,6 +74,14 @@ class AppContainer(context: Context) {
             queue = syncQueue,
             memberId = { sessionStore.session.value?.memberId },
             requestSync = syncManager::requestSync
+        )
+    }
+
+    /** Sync au lancement, au retour au premier plan et toutes les 60 s appli visible. */
+    val syncTriggers: SyncTriggers by lazy {
+        SyncTriggers(
+            flush = { syncManager.flush() },
+            sessionKey = sessionStore.session.map { it?.token }
         )
     }
 

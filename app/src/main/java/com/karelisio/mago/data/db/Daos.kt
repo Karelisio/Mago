@@ -42,6 +42,9 @@ interface ListDao {
     suspend fun delete(id: String)
 }
 
+/** Nombre d'articles restants d'une liste ([ItemDao.observeRemainingCounts]). */
+data class RemainingCount(val listId: String, val remaining: Int)
+
 @Dao
 interface ItemDao {
     /** Articles vivants d'une liste (tri fin dans le dépôt : Collator fr). */
@@ -50,6 +53,16 @@ interface ItemDao {
 
     @Query("SELECT * FROM items WHERE id = :id")
     suspend fun get(id: String): ItemEntity?
+
+    /**
+     * Articles restants (vivants, non cochés) par liste, en une seule requête
+     * pour tout l'écran des listes. Une liste sans article restant n'a pas de ligne.
+     */
+    @Query(
+        "SELECT list_id AS listId, COUNT(*) AS remaining FROM items " +
+            "WHERE deleted_at IS NULL AND completed = 0 GROUP BY list_id"
+    )
+    fun observeRemainingCounts(): Flow<List<RemainingCount>>
 
     @Query("SELECT * FROM items WHERE list_id = :listId AND deleted_at IS NULL AND completed = 1")
     suspend fun liveCompleted(listId: String): List<ItemEntity>
