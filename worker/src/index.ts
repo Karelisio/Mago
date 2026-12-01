@@ -151,14 +151,28 @@ async function pairJoin(req: Request, env: Env): Promise<Response> {
     throw new HttpError(404, 'Code invalide ou expiré');
   }
 
+  // Code « pour l'autre personne » : rattaché au membre du foyer qui n'a
+  // encore aucun appareil s'il y en a un (membre importé de Supabase pas
+  // encore réclamé : il retrouve ses listes privées et son historique),
+  // sinon nouveau membre.
+  const unclaimed = row.member_id
+    ? null
+    : await env.DB.prepare(
+        'SELECT m.id FROM members m WHERE m.household_id = ? ' +
+          'AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.member_id = m.id) ORDER BY m.created_at, m.id LIMIT 1',
+      )
+        .bind(row.household_id)
+        .first<{ id: string }>();
+  const existingMember = row.member_id ?? unclaimed?.id ?? null;
+
   const now = new Date().toISOString();
-  const memberId = row.member_id ?? crypto.randomUUID();
+  const memberId = existingMember ?? crypto.randomUUID();
   const device = await newDeviceStatement(env, memberId, row.household_id, now);
   const statements = [
     env.DB.prepare('DELETE FROM pairing_codes WHERE code = ?').bind(code),
     device.stmt,
   ];
-  if (!row.member_id) {
+  if (!existingMember) {
     statements.unshift(
       env.DB.prepare('INSERT INTO members (id, household_id, created_at) VALUES (?, ?, ?)').bind(memberId, row.household_id, now),
     );

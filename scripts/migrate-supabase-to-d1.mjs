@@ -9,10 +9,12 @@
 // via l'API REST/admin de Supabase, et génère migration/supabase-export.sql
 // (gitignoré : données personnelles) : un seul foyer, un membre par compte
 // Supabase (mêmes UUID, donc owner_id/added_by/listes privées conservés) et
-// un code de réclamation par membre, valable 7 jours, à saisir sur l'écran
-// d'appairage de chaque téléphone (« Rejoindre ») pour le rattacher à SON
-// membre. Relançable tant qu'aucun téléphone n'est appairé (INSERT OR
-// REPLACE, id de foyer dérivé des membres) ; de nouveaux codes sont tirés.
+// UN code de réclamation (7 jours) pour le premier téléphone (« Rejoindre »),
+// rattaché au compte MIGRATION_EMAIL (sinon celui qui possède le plus de
+// listes). Le deuxième téléphone saisit ensuite un code généré dans l'app
+// (Réglages → Foyer → « Code pour l'autre personne ») : le Worker le rattache
+// au membre importé qui n'a encore aucun appareil. Relançable tant qu'aucun
+// téléphone n'est appairé (INSERT OR REPLACE, id de foyer dérivé des membres).
 //
 // N'écrit rien côté Supabase (le projet reste intact).
 
@@ -178,19 +180,20 @@ for (const [table, rows] of [
 
 out.push('UPDATE sync_state SET rev = MAX(rev, 1) WHERE id = 1;');
 
-// Codes de réclamation (un par membre).
+// Code de réclamation du premier téléphone.
+const wanted = (process.env.MIGRATION_EMAIL ?? '').trim().toLowerCase();
+const ownedLists = (id) => lists.filter((l) => l.owner_id === id).length;
+const first =
+  members.find((id) => wanted && (emailOf.get(id) ?? '').toLowerCase() === wanted) ??
+  [...members].sort((a, b) => ownedLists(b) - ownedLists(a))[0];
+if (wanted && (emailOf.get(first) ?? '').toLowerCase() !== wanted) {
+  console.error(`MIGRATION_EMAIL ${wanted} ne correspond à aucun membre.`);
+  process.exit(1);
+}
 out.push(`DELETE FROM pairing_codes WHERE household_id = ${sql(householdId)};`);
 const expiresAt = Date.now() + CLAIM_TTL_MS;
-const codes = [];
-const used = new Set();
-for (const id of members) {
-  let code;
-  do code = String(randomInt(0, 1_000_000)).padStart(6, '0');
-  while (used.has(code));
-  used.add(code);
-  codes.push({ id, code });
-  out.push(insert('pairing_codes', { code, household_id: householdId, member_id: id, expires_at: expiresAt }));
-}
+const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+out.push(insert('pairing_codes', { code, household_id: householdId, member_id: first, expires_at: expiresAt }));
 
 mkdirSync('migration', { recursive: true });
 writeFileSync('migration/supabase-export.sql', `${out.join('\n')}\n`);
@@ -200,6 +203,7 @@ console.log(`${members.length} membre(s), ${lists.length} liste(s), ${items.leng
 console.log(`${listCategories.length} type(s) de liste, ${itemCategories.length} catégorie(s) d’article.`);
 console.log('\nFichier : migration/supabase-export.sql');
 console.log('Import  : cd worker && npx wrangler d1 execute mago-db --remote --file=../migration/supabase-export.sql\n');
-console.log(`Codes de réclamation (valables jusqu’au ${new Date(expiresAt).toLocaleString('fr-FR')}) :`);
-for (const { id, code } of codes) console.log(`  ${code}  →  ${emailOf.get(id) ?? id}`);
-console.log('\nSur chaque téléphone : Mago → « Rejoindre un foyer » → son code.');
+console.log(`Code du premier téléphone (${emailOf.get(first) ?? first}) : ${code}`);
+console.log(`Valable jusqu’au ${new Date(expiresAt).toLocaleString('fr-FR')}, une seule fois.`);
+console.log('\n1. Ce téléphone : Mago → « Rejoindre un foyer » → ce code.');
+console.log('2. Puis Réglages → Foyer → « Code pour l’autre personne », à saisir sur le deuxième téléphone.');
