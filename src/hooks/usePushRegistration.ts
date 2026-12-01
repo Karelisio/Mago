@@ -1,12 +1,12 @@
 import { useEffect } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { useAuth } from '../contexts/AuthContext';
-import { supabase } from '../lib/supabase';
+import { api } from '../lib/api';
 import { PushToken } from '../lib/pushToken';
 
-// Enregistre le token FCM de l'appareil dans device_tokens dès qu'une
-// session est active, pour que l'Edge Function puisse pousser une notif au
-// widget (Phase 5). Best-effort : une erreur ici (Firebase pas encore
+// Enregistre le token FCM de l'appareil auprès du Worker (PUT /device/fcm)
+// dès qu'il est appairé, pour recevoir les push {type:"sync"} (sync de
+// l'app + aperçu du widget). Best-effort : une erreur ici (Firebase pas encore
 // configuré, pas de réseau, etc.) ne doit jamais empêcher l'app de
 // fonctionner normalement.
 export function usePushRegistration() {
@@ -30,12 +30,7 @@ export function usePushRegistration() {
         const { token } = pending.token ? { token: pending.token } : await PushToken.getFcmToken();
         if (cancelled || !session) return;
 
-        await supabase
-          .from('device_tokens')
-          .upsert(
-            { user_id: session.user.id, fcm_token: token, platform: 'android' },
-            { onConflict: 'user_id,fcm_token' },
-          );
+        await api('PUT', '/device/fcm', { fcm_token: token });
       } catch {
         // Best-effort, voir commentaire plus haut.
       }

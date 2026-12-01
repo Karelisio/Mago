@@ -6,7 +6,7 @@ import { formatQuantityInput } from './quantity';
 //   mago://import?data=<base64url(JSON)>
 // (le payload peut aussi être passé en dernier segment de chemin :
 //   mago://import/<base64url(JSON)>). Tout ce fichier est pur (pas de React,
-// pas de Supabase) pour pouvoir être testé directement — voir
+// pas de réseau) pour pouvoir être testé directement — voir
 // externalImport.test.ts.
 
 export const IMPORT_SCHEME = 'mago';
@@ -239,7 +239,7 @@ export function planImport(
 
   const activeByKey = new Map<string, ItemRow>();
   for (const row of existing) {
-    if (row.completed || !row.is_relevant) continue;
+    if (row.completed || row.deleted_at) continue;
     const key = mergeKey(row.name, row.unit);
     if (!activeByKey.has(key)) activeByKey.set(key, row);
   }

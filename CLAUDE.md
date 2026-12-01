@@ -1,6 +1,6 @@
 # CLAUDE.md — notes pour travailler sur Mago
 
-Lis ça avant de toucher au natif Android ou à Supabase : plusieurs bugs réels
+Lis ça avant de toucher au natif Android ou au Worker : plusieurs bugs réels
 (pas hypothétiques) ont déjà été trouvés et corrigés ici, souvent seulement
 détectables sur un vrai téléphone. Ne les refais pas.
 
@@ -61,49 +61,11 @@ dédié (un script par concern, pas un fourre-tout).
   stock avant de copier les nôtres. **Réflexe à avoir pour toute nouvelle
   ressource** : vérifier si le template stock a déjà un fichier du même nom
   ailleurs avec un qualificatif plus spécifique.
-- **`revoke ... from anon, authenticated` ne suffit pas** : Postgres accorde
-  `EXECUTE` à `PUBLIC` par défaut sur toute nouvelle fonction. Il faut
-  `revoke execute on function ... from public;` explicitement, sinon
-  `anon`/`authenticated` restent exécutants via `PUBLIC`. Vérifier après
-  coup avec `mcp__Supabase__get_advisors` (type `security`). Et l'inverse
-  aussi : depuis 0013, les triggers « figer une colonne » sont révoqués
-  aussi pour `anon`/`authenticated` (les privilèges par défaut de Supabase
-  les leur accordent explicitement, pas seulement via `PUBLIC`).
-- **Une policy RLS ne peut pas lire `auth.users`** (`authenticated` n'y a
-  aucun droit) : `invites_select`/`partner_invites_select` le faisaient, et
-  TOUT `SELECT` sur ces tables échouait en production (« permission denied
-  for table users ») — aucune invitation ne s'affichait. Pour l'e-mail de
-  l'utilisateur, utiliser `(select auth.jwt()) ->> 'email'` (0014). Toute
-  policy s'écrit avec `(select auth.uid())` (évalué une fois par requête,
-  advisor `performance`).
-- **`.upsert()` piégeux avec RLS** : un `INSERT ... ON CONFLICT DO UPDATE`
-  exige que la policy RLS `UPDATE` soit satisfaite même sans conflit réel.
-  Si cette policy dépend d'un état posé par un trigger qui n'a pas encore
-  tourné (ex. `list_members` peuplé par un trigger `AFTER INSERT` sur
-  `lists`), l'upsert échoue systématiquement. Préférer un `SELECT` de
-  vérification puis un `insert()` ou `update()` explicite (voir
-  `SyncContext.tsx`). `device_tokens` n'a pas ce problème (policies basées
-  uniquement sur `auth.uid()`), d'où l'usage sûr de `.upsert()` dans
-  `usePushRegistration.ts`.
 - **Secrets** : ne jamais demander à l'utilisateur de coller un secret brut
   dans le chat s'il peut l'ajouter lui-même (GitHub Settings → Secrets,
-  Supabase Dashboard → Edge Functions → Secrets). Si un fichier sensible
+  `npx wrangler secret put` pour le Worker). Si un fichier sensible
   est quand même envoyé dans le chat, le traiter (ex. l'encoder en base64)
   sans le reformuler plus que nécessaire.
-- **`supabase.channel(topic)` réutilise le canal existant** : si deux hooks
-  s'abonnent au même topic Realtime (même table/id), le second reçoit le
-  même objet `RealtimeChannel` que le premier au lieu d'un nouveau — un
-  second `.on(...)` dessus lève une exception ("cannot add ... callbacks
-  ... after subscribe()"), fatale sans `ErrorBoundary` (app entièrement
-  démontée, écran blanc — vécu en prod avec `useWidgetSync` +
-  `ListDetail` s'abonnant tous deux à `items:<listId>` pour la même liste).
-  `useRealtimeItems.ts` compte les références par `listId` pour n'ouvrir
-  qu'un seul abonnement réel, quel que soit le nombre de composants montés
-  dessus. En revanche, rouvrir aussitôt une liste fermée crée bien un canal
-  neuf : avec realtime-js 2.117 (`@supabase/phoenix`), `removeChannel()`
-  ferme et retire le canal de façon synchrone (le `leave` est acquitté
-  localement) — vérifié avec un faux socket qui n'acquitte jamais
-  `phx_leave` ; pas besoin de suffixer le topic.
 - **Qualificatifs de ressource combinés** : `values-v31/` (Android 12+) ne
   s'applique **qu'en thème clair** — `values-night/` (qualificatif "night"
   seul) est plus spécifique et gagne en thème sombre. Pour du contenu
@@ -119,6 +81,76 @@ dédié (un script par concern, pas un fourre-tout).
   table concernée — vécu en prod (plus moyen d'ajouter le moindre article).
   La catégorie doit rester optionnelle sur l'action elle-même (null en
   base), seul le confort de présélection en dépend.
+
+## Backend : Worker Cloudflare + D1 (`worker/`)
+
+Supabase a été remplacé (v0.2.0) par un Worker (`worker/src/index.ts`) et
+une base D1 `mago-db` (`worker/migrations/`). Le projet Supabase existe
+encore côté cloud mais n'est plus utilisé ; son code a été retiré du repo
+(historique git). Pas de RLS : **tout contrôle d'accès est dans le Worker**
+(`worker/src/sync.ts#planChange`, testé par `worker/test/sync.test.ts`).
+
+- **Modèle** : `households` (foyer) → `members` (personnes, = `owner_id`,
+  `added_by`, `last_modified_by`, `created_by`) → `devices` (jeton Bearer
+  aléatoire, seul son SHA-256 est stocké ; `fcm_token`). Toutes les lignes de
+  données portent `household_id`. Liste `is_private` : visible du seul
+  `owner_id` (ses articles aussi), y compris pour les push.
+- **Champs figés** à la mise à jour (`FROZEN`) : `owner_id`, `is_private`,
+  `list_id`, `added_by`, `created_by`, `created_at`. Auteur forcé côté
+  serveur (`last_modified_by` = membre de l'appareil). Supprimer/restaurer
+  une liste (`deleted_at`) : propriétaire seulement.
+- **Sync** (`POST /sync {since, changes}`) : chaque écriture est arbitrée en
+  last-write-wins sur `updated_at` (ISO posé par l'appareil, ramené à
+  l'heure serveur s'il est dans le futur), et l'upsert SQL reste conditionné
+  (`WHERE updated_at <= excluded.updated_at`) pour que deux lots concurrents
+  ne fassent pas gagner le plus ancien. Résultat par écriture : `ok`,
+  `stale` (serveur plus récent), `rejected`, `missing` (patch sur ligne
+  absente) ; pour les refus, la ligne serveur est renvoyée dans
+  `conflicts`. Le pull renvoie les lignes de `rev > since` ; `rev` = compteur
+  global `sync_state.rev`, incrémenté en tête de chaque lot d'écritures. Le
+  curseur est lu **avant** les SELECT du pull (une ligne écrite entre-temps
+  repart au pull suivant, jamais perdue). `since = 0` : lignes vivantes
+  seulement.
+- **Suppression = douce partout** (`deleted_at`), y compris listes et
+  catégories : tout passe par la file hors ligne. Les articles d'une liste
+  supprimée restent en base, masqués par l'app.
+- **Push** : après un lot accepté, `ctx.waitUntil(notifyHousehold)` envoie
+  un FCM data `{type:"sync", snapshot}` (une liste visible modifiée = un
+  message avec son aperçu de widget, max 3) ou `{type:"sync"}` seul
+  (catégories, liste supprimée) aux autres appareils du foyer. Jeton purgé
+  (mis à NULL) sur 404 / `UNREGISTERED`. Secret `FCM_SERVICE_ACCOUNT` (JSON
+  du compte de service, `project_id` lu dedans), recopié depuis le secret
+  GitHub du même nom par `worker-deploy.yml`. L'APK déduit l'URL du Worker du
+  sous-domaine workers.dev du compte (`android-release.yml`) si le secret
+  `VITE_API_URL` n'existe pas.
+- **Appairage** : `POST /pair/create` (nouveau foyer), `POST /pair/code`
+  (code 6 chiffres, 10 min, usage unique ; `for_me: true` = même membre),
+  `POST /pair/join` (10 échecs / 10 min / IP max). Les codes de la migration
+  Supabase sont des codes `member_id` valables 7 jours.
+- Tester en local : `cd worker && npx wrangler d1 migrations apply mago-db
+  --local && npm run dev`, puis l'app avec `VITE_API_URL=http://127.0.0.1:8787`.
+  Attention, l'anti force brute de `/pair/join` compte aussi les essais de
+  tests locaux (même IP) : `DELETE FROM pair_attempts` si besoin.
+
+## App : cache local + file hors ligne
+
+- `src/lib/localStore.ts` : toutes les données visibles dans un JSON
+  (Preferences `mago_store_v1`) + curseur. Les hooks React Query
+  (`useLists`, `useItems`, `useCategories`) lisent **uniquement** ce cache ;
+  les écritures passent par `SyncContext.enqueue` (cache local + file) et un
+  `patchCache` React Query pour l'affichage immédiat.
+- `SyncContext.flush()` = un `POST /sync` (100 entrées max par requête,
+  boucle tant qu'il en reste) : lancé au démarrage, au retour au premier
+  plan, sur l'événement `sync` de `PushTokenPlugin` (push reçu app
+  ouverte), après chaque `enqueue`, au retour du réseau, et toutes les 60 s
+  app visible (filet si un push se perd). Toute entrée envoyée quitte la
+  file dès que le Worker a répondu (même refusée — journalisée dans
+  `syncErrorLog`), sauf si une version plus récente a été mise en file
+  pendant la requête (`removeEntryIfUnchanged`). Une ligne reçue du serveur
+  n'écrase pas une ligne qui a encore une écriture locale en file
+  (`mergeServerRows`).
+- 401 du Worker (appareil retiré) → `AuthContext` efface tout et revient à
+  l'écran d'appairage.
 
 ## Widget écran d'accueil (Phase 5)
 
@@ -137,20 +169,26 @@ dédié (un script par concern, pas un fourre-tout).
   `remaining` manque). Alimenté par deux chemins qui doivent rester au même
   format : `WidgetBridgePlugin.updateSnapshot()` (app ouverte, JS,
   `useWidgetSync.ts`) et `MagoFcmService.onMessageReceived()` (app fermée,
-  push FCM data-only — l'Edge Function `notify-item-change` construit
-  exactement ce JSON et l'envoie sous une seule clé `snapshot` pour éviter
-  d'avoir deux formats à maintenir).
-- **Charge data FCM limitée à 4 Ko** : l'Edge Function retire des articles
-  en fin d'aperçu tant que `JSON.stringify({ snapshot })` dépasse 3500
+  push FCM data-only — le Worker, `worker/src/snapshot.ts`, construit
+  exactement ce JSON et l'envoie sous la clé `snapshot`, à côté de
+  `type: "sync"`). `user_id` = membre du **destinataire** (le widget s'en
+  sert pour ses patchs ; le Worker réécrit de toute façon l'auteur).
+- **Charge data FCM limitée à 4 Ko** : le Worker retire des articles
+  en fin d'aperçu tant que `JSON.stringify({ type, snapshot })` dépasse 3500
   octets (≈ 14 à 19 articles selon la longueur des noms), `remaining`/`total`
   restant exacts. Avec des lignes complètes (`select('*')`), plus aucun push
   n'arrivait dès ~9 articles. Tout envoi FCM non OK est journalisé (status +
   `errorCode`, lu dans le détail `google.firebase.fcm.v1.FcmError`) ; un
   token n'est purgé que sur 404 ou `UNREGISTERED`.
+- **Pas de `@capacitor/push-notifications`** : il déclare son propre
+  `FirebaseMessagingService`, et un seul reçoit les messages — il
+  priverait `MagoFcmService` (widget app fermée) des push. Le token passe par
+  `PushTokenPlugin`, et les push `sync` reçus app ouverte sont relayés au JS
+  par `PushTokenPlugin.notifySync()` (événement `sync`).
 - Le push concerne la liste modifiée, quelle qu'elle soit :
   `MagoFcmService` l'ignore si le snapshot déjà stocké a un autre `list_id`
   non vide (le widget reste sur sa liste). Sans snapshot stocké, le push
-  est accepté tel quel — sauf après une déconnexion : `clearSnapshot()`
+  est accepté tel quel — sauf après avoir quitté le foyer : `clearSnapshot()`
   pose `signed_out` dans "mago_widget", et tout push est ignoré jusqu'au
   prochain `updateSnapshot()` (qui le retire).
 - Tout chemin de mise à jour du widget (`onUpdate`, `refreshAll`, coche)
@@ -176,104 +214,61 @@ dédié (un script par concern, pas un fourre-tout).
   déjà en file la remplace **sur place** (`enqueueEntry`, et la fusion du
   widget), jamais en fin de file — sinon une liste créée hors ligne puis
   renommée/déplacée passait derrière ses propres articles, dont l'insert
-  échouait (FK/RLS) tant qu'elle n'existait pas côté serveur.
+  était refusé (« liste inconnue ») tant qu'elle n'existait pas côté serveur.
 - Champs de `QueueEntry` à garder alignés JS ↔ Kotlin :
   - `version` : UUID neuf à **chaque** mise en file (JS
-    `crypto.randomUUID()`, Kotlin `UUID.randomUUID()`). `flush()` relit
-    l'entrée juste avant l'envoi (absente → annulée, on saute ; remplacée →
-    on envoie la plus récente) et ne retire ensuite que la version envoyée
-    (`removeEntryIfUnchanged`) : une version mise en file pendant la requête
-    (cocher puis décocher vite, « Annuler » un import) n'est plus perdue.
-    Repli sur `enqueuedAt` pour une ancienne entrée sans `version`.
-  - `patch: true` : jamais inséré. Ligne absente côté serveur → entrée
-    abandonnée (journalisée via `logSyncError`) ; sinon `update()` des
-    seules colonnes du patch.
-  - `attempts` (optionnel, absent = 0) : échecs **définitifs** de cette
-    version — code Postgres de classe 23 (FK 23503, doublon 23505…) ou refus
-    d'une policy RLS (42501 « row-level security » ; pas un 42501
-    « permission denied » dû à un GRANT manquant), voir
-    `isPermanentSyncError`. Au 3e (`MAX_SYNC_ATTEMPTS`),
-    l'entrée est retirée et journalisée (« Abandonnée après 3 échecs »).
-    Une erreur réseau, serveur ou de schéma (PGRST…) ne compte jamais, ni
-    l'échec d'un article dont la liste attend encore son envoi. Remis à
-    zéro à chaque nouvelle version (nouvelle entrée côté JS ; la fusion du
-    widget retire le champ). `flush()` ne tourne jamais sans session (sinon
-    RLS refuserait tout et ferait abandonner des écritures valides).
+    `crypto.randomUUID()`, Kotlin `UUID.randomUUID()`). `flush()` ne retire
+    que la version envoyée (`removeEntryIfUnchanged`) : une version mise en
+    file pendant la requête (cocher puis décocher vite, « Annuler » un
+    import) n'est pas perdue. Repli sur `enqueuedAt` pour une ancienne entrée
+    sans `version`.
+  - `patch: true` : jamais inséré. Le Worker fusionne le patch dans la ligne
+    serveur ; ligne absente → `missing`, entrée abandonnée (journalisée) et
+    copie locale retirée.
+  - `attempts` : vestige de l'ancienne sync Supabase (compteur d'échecs),
+    encore retiré par la fusion du widget, ignoré par le JS.
 - Réglages > Synchronisation : nombre d'écritures en attente, « Vider la
   file » (après confirmation, `resetQueue`) et journal des erreurs d'envoi
   (`syncErrorLog.ts`, 20 dernières).
-- Le trigger `set_updated_at` réécrit `updated_at` à l'heure **serveur** à
-  chaque UPDATE : `flush()` mémorise celui renvoyé par ses propres UPDATE
-  pour ne pas prendre sa propre écriture pour une modification plus récente
-  d'un tiers (sinon une version mise en file pendant l'envoi, ou avec
-  l'horloge du téléphone en retard, serait abandonnée — voir
-  `planFlushEntry`, testé dans `offlineQueue.test.ts`).
 - Push FCM **data-only** (pas de clé `notification`) : réveil silencieux,
   pas de popup système, pas de permission `POST_NOTIFICATIONS` (Android 13+)
   à demander.
 - Jusqu'à **20 articles** affichés (`WIDGET_MAX_ITEMS`, dupliqué dans
-  `useWidgetSync.ts` et `notify-item-change/index.ts` — pas de constante
-  partagée entre l'app et l'Edge Function). Le layout RemoteViews
+  `useWidgetSync.ts` et `worker/src/snapshot.ts` — pas de constante
+  partagée entre l'app et le Worker). Le layout RemoteViews
   (`widget_list_glance.xml`) a 20 lignes fixes (pas de `ListView`/
   `RemoteViewsService`) : changer ce nombre veut dire régénérer ce fichier
   et les tableaux `rowIds`/`textIds`/`checkIds` de `MagoWidgetProvider.kt`
   en même temps.
 
-## Connexion (lien magique, PKCE)
+## Appairage (plus de compte ni d'e-mail)
 
-- `flowType: 'pkce'` (`supabase.ts`) : le lien de l'e-mail
-  (`{{ .ConfirmationURL }}`, modèle par défaut) revient sur
-  `com.karelisio.mago://login-callback?code=…`, échangé par
-  `exchangeCodeForSession` avec le `code_verifier` que supabase-js a gardé
-  sur l'appareil qui a demandé le lien. Ouvert ailleurs, déjà servi ou
-  expiré → message sur l'écran de connexion (« demande un nouveau lien
-  depuis ce téléphone »). Seul le lien le plus récent fonctionne (un seul
-  verifier gardé).
-- **Plus jamais de `setSession()` avec des jetons lus dans une URL** (ancien
-  flux implicite, `#access_token=…`) : n'importe quel lien forgé pouvait
-  connecter le téléphone au compte de quelqu'un d'autre. Un lien demandé
-  avec une ancienne version de l'app est donc refusé (en redemander un).
-- `token_hash` (si le modèle d'e-mail pointe directement vers l'app) :
-  `verifyOtp` seulement si un lien a été demandé depuis ce téléphone il y a
-  moins d'une heure (marqueur `mago:pendingLogin`, effacé à la connexion).
-- `AuthContext` lit aussi `App.getLaunchUrl()` : au démarrage à froid,
-  l'`appUrlOpen` retenu par Capacitor n'est livré qu'au **premier**
-  listener abonné (celui d'`ImportContext`, monté plus bas dans l'arbre donc
-  abonné avant) — le lien de connexion était perdu si Android avait tué
-  l'app pendant la lecture de l'e-mail. Même protection contre le rejeu que
-  les imports (`handledLinks.ts`) : un lien déjà traité relivré au lancement
-  est ignoré sans message ; déjà connecté·e → lien ignoré.
-- Sur le web, `detectSessionInUrl` échange le `?code=` tout seul.
+- Écran `Pairing.tsx` quand aucun jeton n'est stocké (Preferences
+  `mago_device_v1` : `{token, member_id, household_id}`) : « Créer un foyer »
+  ou « Rejoindre » avec le code affiché par l'autre téléphone (Réglages →
+  Foyer : code pour l'autre personne = nouveau membre ; code pour un autre de
+  mes téléphones = même membre, listes privées comprises).
+- `AuthContext` garde le nom et l'API `useAuth().session.user.id` (= id du
+  membre) pour limiter les changements dans les hooks.
+- Le deep link `com.karelisio.mago://login-callback` (lien magique) a été
+  retiré ; seul `mago://import` reste.
 
-## Déconnexion (Réglages > Compte)
+## Quitter le foyer (Réglages > Ce téléphone)
 
-Rien du compte ne doit survivre pour le suivant sur le même téléphone :
-1. la file de sync est d'abord envoyée (`flush()` attendu, 10 s max ; un
-   `flush()` appelé pendant un autre renvoie la promesse en cours) ; s'il
-   reste des écritures, confirmation « N modifications non synchronisées
-   seront perdues » ;
-2. `AuthContext.signOut()` retire la ligne `device_tokens` de CET appareil
-   (jeton FCM courant, avant `auth.signOut` : RLS exige la session ;
-   best-effort, 5 s max) — sinon les push des listes partagées de l'ancien
-   compte continuaient d'arriver ici ;
-3. `auth.signOut({ scope: 'local' })` (les autres appareils du compte
-   restent connectés ; hors ligne, supabase-js retire quand même la session
-   locale — sauf jeton expiré impossible à rafraîchir : `getSession()`
-   renvoie alors une erreur, rien n'est nettoyé et un message invite à
-   réessayer avec une connexion) ;
-4. une fois la session partie : file vidée (`clearQueue` — écrite avec
-   l'ancien `last_modified_by`, RLS la refuserait), `queryClient.clear()`
-   (`['lists']` n'a pas d'id d'utilisateur : le compte suivant voyait les
-   anciennes listes jusqu'à 30 s), préférence de liste du widget effacée,
-   `WidgetBridge.clearSnapshot()` (widget sur son écran d'attente, push
-   ignorés, voir plus haut).
+Rien du foyer ne doit survivre sur le téléphone :
+1. la file de sync est d'abord envoyée (`flush()` attendu, 10 s max) ; la
+   confirmation indique les modifications restantes qui seront perdues, et
+   rappelle que les listes privées ne seront plus accessibles depuis ce
+   téléphone ;
+2. `DELETE /device` (best-effort, 5 s max) : plus de push vers cet appareil ;
+3. jeton, file (`clearQueue`), cache local (`clearStore`), cache React Query,
+   préférence de liste du widget, `WidgetBridge.clearSnapshot()` (widget sur
+   son écran d'attente, push ignorés).
 
 ## Catégories (listes et articles)
 
-Tables `list_categories`/`item_categories`, partagées entre **tous les
-utilisateurs authentifiés** (pas de scoping par couple — ce concept
-n'existe pas dans le schéma, et Mago sert un seul couple en pratique;
-une vraie app multi-tenant voudrait ça, ce serait de la sur-ingénierie ici).
+Tables `list_categories`/`item_categories`, propres à chaque foyer,
+synchronisées comme le reste (suppression douce, file hors ligne).
 La couleur d'une catégorie (`.list-dot`) est calculée par hash du nom
 (`categoryTone()`), pas par une classe CSS fixe par valeur — voir
 `theme.css` (`.list-dot.tone-0` à `.tone-5`).
@@ -287,33 +282,14 @@ optionnel à la création (seul le nom est exigé) : si `list_categories` est
 vide, la liste est créée avec `type = ''` (le sélecteur de type est alors
 masqué) et apparaît dans une section « Sans type », placée en dernier.
 
-`lists.is_private` (choix à la création, `Lists.tsx`) : quand une liste est
-privée, `add_owner_as_member()` n'ajoute pas le partenaire comme membre
-(seul le propriétaire l'est) — le jumelage n'est donc plus "tout ou rien",
-sans toucher aux policies RLS (`lists_select` repose déjà sur
-`is_list_member`/`list_members`). Le partage ponctuel d'une liste précise
-(`invites`, indépendant du jumelage) reste possible même sur une liste
-privée. `accept_partner_invite()` saute aussi les listes privées au moment
-du jumelage (0013) — sinon elles devenaient partagées rétroactivement.
+`lists.is_private` (choix à la création, `Lists.tsx`, figé ensuite) : liste
+et articles visibles du seul membre propriétaire (filtrage dans le Worker :
+pull, écritures, push).
 
-Colonnes figées par trigger depuis l'API (0013, `current_user` =
-`authenticated`/`anon` ; les fonctions SECURITY DEFINER passent) :
-`lists.owner_id` (un membre pouvait se l'attribuer puis supprimer la liste)
-et `invites.list_id`/`to_email`/`from_user` (une invitation réécrite vers
-une autre liste permettait de la rejoindre via `accept_invite`). Les
-écritures de la file de sync renvoient la ligne complète avec le même
-`owner_id` : seule une vraie modification est refusée.
-
-Supprimer une liste (`useLists.ts#deleteList`, articles supprimés en
-cascade) : bouton affiché au/à la propriétaire seulement (policy
-`lists_delete`), après confirmation (`ConfirmDialog`), réseau obligatoire
-(pas de file de sync). Un DELETE filtré par RLS ne renvoie **aucune erreur**
-(204, 0 ligne) : d'où le `.select('id')` — 0 ligne → message d'erreur et
-liste remise en cache, sauf si sa création attendait encore dans la file
-(liste créée hors ligne : suppression purement locale via `discard`).
-Après suppression, les écritures encore en file pour la liste et ses
-articles sont retirées : une ligne complète absente du serveur serait
-réinsérée par `flush()` (liste ressuscitée).
+Supprimer une liste (`useLists.ts#deleteList`) : bouton affiché au/à la
+propriétaire seulement, après confirmation (`ConfirmDialog`), suppression
+douce via la file (marche hors ligne). Refusée par le Worker pour un·e autre
+membre : la ligne serveur revient dans `conflicts` et la liste réapparaît.
 
 ## Imports externes (`mago://import`)
 
@@ -339,9 +315,11 @@ réinsérée par `flush()` (liste ressuscitée).
   froid (indiscernable d'un rejeu).
 - Écritures via la file de sync (`useApplyImport.ts`) : marche hors ligne.
   Fusion = même nom + même unité (casse/accents ignorés), seulement avec un
-  article non coché. Annuler = soft-delete des ajouts + restauration des
-  lignes fusionnées ; si l'import avait créé la liste, `SyncContext.discard`
-  retire les écritures encore en attente puis la liste est supprimée.
+  article non coché. Annuler = suppression douce des ajouts + restauration
+  des lignes fusionnées ; si l'import avait créé la liste, elle est
+  supprimée (douce, via la file).
+- Mijote envoie ses ingrédients par ce lien (`sendToMago`, repo
+  Karelisio/Mijote) : 100 % côté client, indépendant du backend.
 - Réglage "Importer sans confirmer" : n'agit que si listes et types de liste
   sont chargés, sinon retombe sur l'écran de confirmation (pas de doublon de
   liste créé à l'aveugle).

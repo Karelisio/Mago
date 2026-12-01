@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSync } from '../contexts/SyncContext';
-import { useInvites } from '../hooks/useInvites';
 import { useLists } from '../hooks/useLists';
-import { usePartnership } from '../hooks/usePartnership';
 import { useListCategories, useItemCategories } from '../hooks/useCategories';
 import { useWidgetListId, setWidgetListId } from '../hooks/useWidgetListPref';
 import { getThemePreference, setThemePreference, type ThemePreference } from '../lib/theme';
 import { getLocalPref, setLocalPref, IMPORT_AUTO_CONFIRM_KEY } from '../lib/localPref';
 import { clearSyncErrors, readSyncErrors, type SyncErrorEntry } from '../lib/syncErrorLog';
-import { MAX_SYNC_ATTEMPTS, readQueue } from '../lib/offlineQueue';
+import { readQueue } from '../lib/offlineQueue';
+import { api, type MeResponse } from '../lib/api';
 import { MagoIcon } from '../components/MagoIcon';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useAppUpdate } from '../hooks/useAppUpdate';
@@ -110,7 +109,7 @@ function SyncSettings() {
           : `${modifications(pendingCount)} en attente d’envoi.`}
       </p>
       <p style={{ fontSize: 12, color: 'var(--md-on-surface-variant)', margin: 0 }}>
-        Une modification refusée {MAX_SYNC_ATTEMPTS} fois par le serveur (liste supprimée, accès retiré…) est
+        Une modification refusée par le serveur (liste supprimée, liste privée d’un autre membre…) est
         abandonnée et notée dans le journal.
       </p>
       {pendingCount > 0 && (
@@ -154,57 +153,124 @@ function SyncSettings() {
   );
 }
 
-// Envoi de la file avant déconnexion : borné, un réseau qui traîne ne doit
-// pas bloquer le bouton indéfiniment (ce qui reste est alors signalé).
+interface PairingCode {
+  code: string;
+  expires_at: number;
+  forMe: boolean;
+}
+
+// Foyer : membres/appareils, et code à 6 chiffres (10 min, usage unique)
+// pour ajouter un téléphone — celui de l'autre personne (nouveau membre) ou
+// un autre des miens (même membre : mes listes privées le suivent).
+function HouseholdSettings() {
+  const [info, setInfo] = useState<MeResponse | null>(null);
+  const [code, setCode] = useState<PairingCode | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api<MeResponse>('GET', '/me')
+      .then(setInfo)
+      .catch(() => undefined);
+  }, [code]);
+
+  async function generate(forMe: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api<{ code: string; expires_at: number }>('POST', '/pair/code', { for_me: forMe });
+      setCode({ ...res, forMe });
+    } catch (err) {
+      setError(`Impossible de générer un code : ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const expiresAt = code ? new Date(code.expires_at).toLocaleTimeString('fr-FR', { timeStyle: 'short' }) : '';
+
+  return (
+    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {info && (
+        <p style={{ margin: 0 }}>
+          {info.members} membre{info.members > 1 ? 's' : ''} · {info.devices} appareil{info.devices > 1 ? 's' : ''}
+        </p>
+      )}
+      <p style={{ fontSize: 12, color: 'var(--md-on-surface-variant)', margin: 0 }}>
+        Toutes les listes sont partagées dans le foyer, sauf les listes privées (🔒).
+      </p>
+      {code && (
+        <div style={{ textAlign: 'center', padding: '8px 0' }}>
+          <div style={{ fontSize: 36, letterSpacing: 10, fontWeight: 600, color: 'var(--md-primary)' }}>{code.code}</div>
+          <p style={{ fontSize: 12, margin: 0 }}>
+            {code.forMe ? 'Pour un autre de tes téléphones' : 'Pour l’autre personne'} · à saisir dans Mago sur
+            l’autre téléphone · valable jusqu’à {expiresAt}, une seule fois
+          </p>
+        </div>
+      )}
+      <button className="btn-primary" onClick={() => generate(false)} disabled={busy}>
+        Code pour l’autre personne
+      </button>
+      <button className="btn-text" onClick={() => generate(true)} disabled={busy}>
+        Code pour un autre de mes téléphones
+      </button>
+      {error && <p style={{ color: 'var(--md-error)', margin: 0 }}>{error}</p>}
+    </div>
+  );
+}
+
+// Envoi de la file avant de quitter le foyer : borné, un réseau qui traîne
+// ne doit pas bloquer le bouton indéfiniment (ce qui reste est alors signalé).
 const FLUSH_BEFORE_SIGN_OUT_MS = 10_000;
 
 function AccountSettings() {
-  const { session, signOut } = useAuth();
+  const { signOut } = useAuth();
   const { flush } = useSync();
   const [signingOut, setSigningOut] = useState(false);
-  const [unsynced, setUnsynced] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<number | null>(null);
 
   async function handleSignOut() {
-    setError(null);
     setSigningOut(true);
-    // La file est vidée à la déconnexion (elle appartient au compte) :
-    // d'abord envoyer ce qui peut l'être.
+    // La file est vidée en quittant le foyer : d'abord envoyer ce qui peut l'être.
     await Promise.race([
       flush().catch(() => undefined),
       new Promise((resolve) => setTimeout(resolve, FLUSH_BEFORE_SIGN_OUT_MS)),
     ]);
-    const remaining = (await readQueue()).length;
+    setConfirm((await readQueue()).length);
     setSigningOut(false);
-    if (remaining > 0) setUnsynced(remaining);
-    else await confirmSignOut();
   }
 
   async function confirmSignOut() {
     setSigningOut(true);
-    const result = await signOut();
-    // Succès : la session disparaît et l'écran de connexion remplace celui-ci.
+    // Succès : l'écran d'appairage remplace celui-ci.
+    await signOut();
     setSigningOut(false);
-    setUnsynced(null);
-    if (result.error) setError(result.error);
+    setConfirm(null);
   }
 
   return (
     <div className="card">
-      <p>Connecté en tant que {session?.user.email}</p>
-      <button className="btn-text" onClick={handleSignOut} disabled={signingOut}>
-        {signingOut ? 'Déconnexion…' : 'Se déconnecter'}
+      <p style={{ fontSize: 12, color: 'var(--md-on-surface-variant)' }}>
+        Ce téléphone est appairé au foyer. Le quitter efface ses données locales ; les listes restent sur l’autre
+        téléphone.
+      </p>
+      <button className="btn-text btn-danger" onClick={handleSignOut} disabled={signingOut}>
+        {signingOut ? 'Envoi des modifications…' : 'Quitter le foyer sur ce téléphone'}
       </button>
-      {error && <p style={{ color: 'var(--md-error)', margin: 0 }}>{error}</p>}
-      {unsynced !== null && (
+      {confirm !== null && (
         <ConfirmDialog
-          title="Se déconnecter quand même ?"
-          message={`${modifications(unsynced)} non synchronisée${unsynced > 1 ? 's' : ''} ${unsynced > 1 ? 'seront perdues' : 'sera perdue'} (pas de connexion ?).`}
-          confirmLabel={signingOut ? 'Déconnexion…' : 'Se déconnecter'}
+          title="Quitter le foyer ?"
+          message={
+            (confirm > 0
+              ? `${modifications(confirm)} non synchronisée${confirm > 1 ? 's' : ''} ${confirm > 1 ? 'seront perdues' : 'sera perdue'} (pas de connexion ?). `
+              : '') +
+            'Tes listes privées ne seront plus accessibles depuis ce téléphone : pour les garder, ajoute d’abord un autre de tes téléphones avec un code.'
+          }
+          confirmLabel={signingOut ? 'Départ…' : 'Quitter'}
           destructive
           busy={signingOut}
           onConfirm={confirmSignOut}
-          onCancel={() => setUnsynced(null)}
+          onCancel={() => setConfirm(null)}
         />
       )}
     </div>
@@ -274,33 +340,10 @@ function CategoryManager({
 
 export function Settings() {
   const { data: lists } = useLists();
-  const { sent, received, sendInvite, acceptInvite, declineInvite } = useInvites();
-  const partner = usePartnership();
   const update = useAppUpdate();
   const listCategories = useListCategories();
   const itemCategories = useItemCategories();
   const widgetListId = useWidgetListId();
-
-  const [email, setEmail] = useState('');
-  const [listId, setListId] = useState('');
-  const [message, setMessage] = useState<string | null>(null);
-
-  const [partnerEmail, setPartnerEmail] = useState('');
-  const [partnerMessage, setPartnerMessage] = useState<string | null>(null);
-
-  async function handleInvite() {
-    if (!email.trim() || !listId) return;
-    const { error } = await sendInvite(listId, email);
-    setMessage(error ?? 'Invitation envoyée.');
-    if (!error) setEmail('');
-  }
-
-  async function handlePartnerInvite() {
-    if (!partnerEmail.trim()) return;
-    const { error } = await partner.sendPartnerInvite(partnerEmail);
-    setPartnerMessage(error ?? 'Invitation envoyée.');
-    if (!error) setPartnerEmail('');
-  }
 
   return (
     <div>
@@ -354,94 +397,8 @@ export function Settings() {
         deleteCategory={itemCategories.deleteCategory}
       />
 
-      <h3>Mon/ma partenaire</h3>
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {partner.partnership.data ? (
-          <p>
-            Vous êtes jumelé·e avec votre partenaire : toute nouvelle liste que l'un de vous crée est
-            automatiquement partagée avec l'autre.
-          </p>
-        ) : partner.sentInvite.data ? (
-          <p>Invitation envoyée à <strong>{partner.sentInvite.data.to_email}</strong>, en attente de réponse.</p>
-        ) : (
-          <>
-            <p>Pas encore de partenaire jumelé·e. Une fois accepté, vous partagerez automatiquement toutes vos listes.</p>
-            <input
-              placeholder="Email de ta/ton partenaire"
-              value={partnerEmail}
-              onChange={(e) => setPartnerEmail(e.target.value)}
-            />
-            <button className="btn-primary" onClick={handlePartnerInvite}>
-              Inviter comme partenaire
-            </button>
-            {partnerMessage && <p>{partnerMessage}</p>}
-          </>
-        )}
-      </div>
-
-      {(partner.receivedInvites.data ?? []).length > 0 && (
-        <>
-          <h3>Invitations de partenaire reçues</h3>
-          {partner.receivedInvites.data?.map((inv) => (
-            <div
-              key={inv.id}
-              className="card"
-              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-            >
-              <span>Invitation à devenir partenaires</span>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button className="btn-primary" onClick={() => partner.acceptPartnerInvite(inv.id)}>
-                  Accepter
-                </button>
-                <button className="btn-text" onClick={() => partner.declinePartnerInvite(inv.id)}>
-                  Refuser
-                </button>
-              </div>
-            </div>
-          ))}
-        </>
-      )}
-
-      <h3>Inviter quelqu'un sur une seule liste</h3>
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <select value={listId} onChange={(e) => setListId(e.target.value)}>
-          <option value="">Choisir une liste</option>
-          {(lists ?? []).map((l) => (
-            <option key={l.id} value={l.id}>
-              {l.name}
-            </option>
-          ))}
-        </select>
-        <input placeholder="Email à inviter" value={email} onChange={(e) => setEmail(e.target.value)} />
-        <button className="btn-primary" onClick={handleInvite}>
-          Envoyer l'invitation
-        </button>
-        {message && <p>{message}</p>}
-      </div>
-
-      <h3>Invitations de liste reçues</h3>
-      {(received.data ?? []).length === 0 && <p>Aucune invitation en attente.</p>}
-      {received.data?.map((inv) => (
-        <div key={inv.id} className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span>Invitation à rejoindre une liste (de {inv.from_user.slice(0, 8)}…)</span>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button className="btn-primary" onClick={() => acceptInvite(inv.id)}>
-              Accepter
-            </button>
-            <button className="btn-text" onClick={() => declineInvite(inv.id)}>
-              Refuser
-            </button>
-          </div>
-        </div>
-      ))}
-
-      <h3>Invitations de liste envoyées</h3>
-      {(sent.data ?? []).length === 0 && <p>Aucune invitation envoyée.</p>}
-      {sent.data?.map((inv) => (
-        <div key={inv.id} className="card">
-          {inv.to_email} — <em>{inv.status}</em>
-        </div>
-      ))}
+      <h3>Foyer</h3>
+      <HouseholdSettings />
 
       <h3>Mise à jour</h3>
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -481,7 +438,7 @@ export function Settings() {
         </button>
       </div>
 
-      <h3>Compte</h3>
+      <h3>Ce téléphone</h3>
       <AccountSettings />
     </div>
   );

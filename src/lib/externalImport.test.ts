@@ -37,7 +37,7 @@ function row(partial: Partial<ItemRow> & { name: string }): ItemRow {
     note: null,
     recipe_title: null,
     completed: false,
-    is_relevant: true,
+    deleted_at: null,
     added_by: 'u',
     last_modified_by: 'u',
     created_at: '2026-01-01T00:00:00Z',
@@ -134,7 +134,7 @@ describe('fusion', () => {
   });
 
   it('ne réutilise pas un article déjà coché ou vidé', () => {
-    const existing = [row({ name: 'Pain', completed: true }), row({ name: 'Beurre', is_relevant: false })];
+    const existing = [row({ name: 'Pain', completed: true }), row({ name: 'Beurre', deleted_at: '2026-01-01T00:00:00.000Z' })];
     const plan = planImport([item({ name: 'Pain' }), item({ name: 'Beurre' })], [0, 1], existing, true);
     expect(plan.map((p) => p.kind)).toEqual(['add', 'add']);
   });

@@ -9,7 +9,7 @@ interface State {
 }
 
 // Sans ça, la moindre exception pendant un rendu (ex: donnée inattendue
-// venant de Supabase) fait disparaître toute l'app sans le moindre message —
+// venant du réseau) fait disparaître toute l'app sans le moindre message —
 // juste le fond de la page, vide. Voir CLAUDE.md.
 export class ErrorBoundary extends Component<Props, State> {
   state: State = { error: null };

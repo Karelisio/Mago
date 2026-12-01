@@ -1,0 +1,14 @@
+name = "mago-api"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mago-db"
+# Id de la base D1 (pas un secret).
+database_id = "c5d1bf1d-7077-4631-9be3-1de4cf228d5a"
+migrations_dir = "migrations"
+
+# Secret (jamais dans le repo), posé par la CI depuis le secret GitHub
+# FCM_SERVICE_ACCOUNT (worker-deploy.yml), ou : npx wrangler secret put FCM_SERVICE_ACCOUNT
+# (contenu JSON du compte de service Firebase).

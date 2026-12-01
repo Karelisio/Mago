@@ -4,13 +4,11 @@ import { assertIncludes, fail, replaceOrFail } from './lib/patch-utils.mjs';
 const manifestPath = 'android/app/src/main/AndroidManifest.xml';
 
 // Chaque deep link est injecté indépendamment (idempotent) dans l'activité
-// principale : le callback du lien magique de connexion, et les imports
-// externes (mago://import, voir src/lib/externalImport.ts). Tous deux sont
-// reçus côté JS via @capacitor/app (appUrlOpen / getLaunchUrl).
-const deepLinks = [
-  { scheme: 'com.karelisio.mago', host: 'login-callback' },
-  { scheme: 'mago', host: 'import' },
-];
+// principale : les imports externes (mago://import, voir
+// src/lib/externalImport.ts — Mijote), reçus côté JS via @capacitor/app
+// (appUrlOpen / getLaunchUrl). L'ancien retour du lien magique Supabase
+// (com.karelisio.mago://login-callback) n'existe plus : appairage par code.
+const deepLinks = [{ scheme: 'mago', host: 'import' }];
 
 if (!existsSync(manifestPath)) {
   fail(`${manifestPath} introuvable — lance "npx cap add android" avant ce script.`);
