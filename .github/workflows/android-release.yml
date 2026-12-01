@@ -46,8 +46,7 @@ jobs:
       - name: Build web app
         run: npm run build
         env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_API_URL: ${{ secrets.VITE_API_URL }}
           VITE_APP_VERSION: ${{ steps.version.outputs.tag }}
 
       - name: Add Android platform
@@ -63,7 +62,7 @@ jobs:
       - name: Configure Firebase (google-services.json)
         run: echo "${{ secrets.GOOGLE_SERVICES_JSON }}" | base64 -d > android/app/google-services.json
 
-      - name: Configure deep links (lien magique + import mago://import)
+      - name: Configure deep links (import mago://import)
         run: node scripts/patch-android-deeplink.mjs
 
       - name: Configure permission de mise à jour in-app

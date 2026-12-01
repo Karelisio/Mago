@@ -8,15 +8,25 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.google.firebase.messaging.FirebaseMessaging
+import java.lang.ref.WeakReference
 
-// Expose le token FCM de l'appareil au JS (pour l'enregistrer dans
-// device_tokens), et gère le cas où MagoFcmService reçoit un nouveau
+// Expose le token FCM de l'appareil au JS (pour l'enregistrer auprès du
+// Worker, PUT /device/fcm), relaie au JS les push {type:"sync"} reçus app
+// ouverte (événement "sync", SyncContext relance une synchronisation), et gère le cas où MagoFcmService reçoit un nouveau
 // token pendant que l'app est fermée (pas de session JS à qui le donner
 // sur le moment) : il est mis de côté dans des SharedPreferences, et le
 // JS le récupère/l'efface au prochain démarrage via getPendingToken /
 // clearPendingToken.
 @CapacitorPlugin(name = "PushToken")
 class PushTokenPlugin : Plugin() {
+
+    override fun load() {
+        instance = WeakReference(this)
+    }
+
+    fun emitSync() {
+        notifyListeners("sync", JSObject())
+    }
 
     private fun prefs(): SharedPreferences =
         context.getSharedPreferences("mago_push", Context.MODE_PRIVATE)
@@ -45,5 +55,20 @@ class PushTokenPlugin : Plugin() {
     fun clearPendingToken(call: PluginCall) {
         prefs().edit().remove("pending_token").apply()
         call.resolve()
+    }
+
+    companion object {
+        @Volatile
+        private var instance: WeakReference<PushTokenPlugin>? = null
+
+        // Appelé par MagoFcmService (thread FCM). App fermée : pas de plugin
+        // chargé, rien à faire (la sync tournera au prochain lancement).
+        fun notifySync() {
+            try {
+                instance?.get()?.emitSync()
+            } catch (e: Throwable) {
+                // Best-effort : retour au premier plan / poll resynchronisent.
+            }
+        }
     }
 }

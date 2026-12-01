@@ -1,17 +1,18 @@
 # Mago
 
-Application de listes partagées (courses, DIY, cadeaux…) pour un couple, avec synchronisation temps réel, mode hors-ligne, et un widget Android qui se met à jour tout seul quand l'un·e des deux modifie une liste — même app fermée.
+Application de listes partagées (courses, DIY, cadeaux…) pour un couple, avec synchronisation quasi instantanée (push FCM), mode hors-ligne, et un widget Android qui se met à jour tout seul quand l'un·e des deux modifie une liste — même app fermée.
 
 ## Stack
 
 - **App** : React + TypeScript + Vite, empaquetée en app Android native via [Capacitor](https://capacitorjs.com/).
-- **Backend** : [Supabase](https://supabase.com/) (Postgres + RLS, Auth par lien magique, Realtime, Edge Functions).
-- **Push** : Firebase Cloud Messaging (FCM), pour réveiller le widget écran d'accueil app fermée.
-- **CI/CD** : GitHub Actions — build + signature de l'APK à chaque push sur `main`, publié comme GitHub Release.
+- **Backend** : [Cloudflare Worker](https://developers.cloudflare.com/workers/) + base [D1](https://developers.cloudflare.com/d1/) `mago-db` (`worker/`), API REST : appairage, sync (push des modifications + pull depuis un curseur, last-write-wins), jeton FCM.
+- **Push** : Firebase Cloud Messaging (FCM, API HTTP v1) : message data silencieux `{type:"sync"}` (+ aperçu du widget) envoyé par le Worker aux autres appareils du foyer après chaque écriture.
+- **CI/CD** : GitHub Actions — build + signature de l'APK à chaque push sur `main` (GitHub Release) ; déploiement du Worker quand `worker/` change.
 
 ## Fonctionnalités
 
-- Listes partagées avec un·e partenaire (jumelage automatique : toute nouvelle liste créée par l'un·e est partagée avec l'autre), ou invitation ponctuelle sur une liste précise.
+- Foyer sans compte ni e-mail : un téléphone crée le foyer, l'autre saisit un code à 6 chiffres (Réglages → Foyer). Toutes les listes sont partagées, sauf les listes privées.
+- Cache local : affichage immédiat au lancement, puis synchronisation en arrière-plan.
 - Catégories de listes et d'articles gérées à la volée (Réglages), pas de valeurs figées.
 - Mode hors-ligne : les modifications faites sans réseau sont mises en attente et synchronisées automatiquement au retour de la connexion.
 - Couleurs Material You dynamiques (Android 12+), dérivées du fond d'écran.
@@ -44,17 +45,21 @@ mago://import?data=<base64url du JSON>
 
 ```bash
 npm install
-cp .env.example .env   # à créer avec VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY
+cp .env.example .env   # VITE_API_URL=http://127.0.0.1:8787 pour le Worker local
 npm run dev            # app web (utile pour itérer sur l'UI, le natif ne s'y active pas)
 npm test               # tests unitaires (vitest)
+
+cd worker && npm install
+npx wrangler d1 migrations apply mago-db --local
+npm run dev            # Worker + D1 locale sur http://127.0.0.1:8787
+npm test               # tests du Worker
 ```
 
 ### Variables d'environnement
 
 | Variable | Description |
 | --- | --- |
-| `VITE_SUPABASE_URL` | URL du projet Supabase |
-| `VITE_SUPABASE_ANON_KEY` | Clé publique (anon) du projet Supabase |
+| `VITE_API_URL` | URL du Worker (`https://mago-api.<compte>.workers.dev`) |
 | `VITE_APP_VERSION` | Injectée par la CI (tag de la release), sert à détecter les mises à jour |
 
 ### Build Android local
@@ -73,14 +78,18 @@ Sans SDK Android dans l'environnement de dev, seule la structure des fichiers g�
 
 ### Secrets nécessaires (GitHub Actions)
 
-- `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`
+- `VITE_API_URL`
+- `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` (déploiement du Worker)
 - `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` (signature APK)
 - `GOOGLE_SERVICES_JSON` (base64 du fichier Firebase, pour FCM)
 
-### Secrets nécessaires (Supabase Edge Function `notify-item-change`)
+### Secret du Worker
 
-- `WEBHOOK_SHARED_SECRET` (aussi stocké dans Vault Postgres, lu par le trigger `notify_item_change`)
-- `FCM_PROJECT_ID`, `FCM_SERVICE_ACCOUNT_JSON` (compte de service Firebase)
+- `FCM_SERVICE_ACCOUNT` : JSON complet du compte de service Firebase (`npx wrangler secret put FCM_SERVICE_ACCOUNT` dans `worker/`), jamais dans le repo.
+
+### Migration depuis Supabase (une fois)
+
+`scripts/migrate-supabase-to-d1.mjs` exporte les données Supabase (lecture seule, `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` en variables locales) vers `migration/supabase-export.sql` (gitignoré), à importer avec `wrangler d1 execute mago-db --remote --file=…`. Il affiche un code de réclamation par personne, à saisir sur son téléphone (« Rejoindre un foyer ») pour retrouver ses listes, privées comprises.
 
 ## Structure du projet
 
@@ -88,8 +97,7 @@ Sans SDK Android dans l'environnement de dev, seule la structure des fichiers g�
 src/                    app React (pages, hooks, contexts)
 android-templates/      fichiers natifs Android custom (plugins Capacitor, widget, service FCM)
 scripts/                scripts Node réappliqués après chaque régénération de android/
-supabase/migrations/    schéma + RLS, une migration par évolution
-supabase/functions/     Edge Functions (notify-item-change : trigger → push FCM)
+worker/                 Worker Cloudflare (API, sync, push FCM) + migrations D1
 ```
 
 Voir `CLAUDE.md` pour les détails d'architecture et les pièges déjà rencontrés.

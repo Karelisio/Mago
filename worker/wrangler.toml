@@ -1,0 +1,13 @@
+name = "mago-api"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mago-db"
+# Id affiché par `npx wrangler d1 create mago-db` (pas un secret).
+database_id = "REMPLACER_PAR_ID_D1"
+migrations_dir = "migrations"
+
+# Secret (jamais dans le repo) : npx wrangler secret put FCM_SERVICE_ACCOUNT
+# (contenu JSON du compte de service Firebase).

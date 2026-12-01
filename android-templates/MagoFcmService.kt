@@ -5,11 +5,12 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import org.json.JSONObject
 
-// Reçoit le push FCM data-only envoyé par l'Edge Function notify-item-change
-// (voir supabase/functions/notify-item-change) : pas de "notification" dans
-// le payload, donc pas de popup système, juste un réveil silencieux de
-// l'app pour rafraîchir le widget. Le snapshot reçu (JSON déjà entièrement
-// formé côté Edge Function : nom de liste, compteurs total/remaining,
+// Reçoit le push FCM data-only {type:"sync", snapshot?} envoyé par le Worker
+// après chaque écriture d'un autre appareil du foyer (worker/src/index.ts,
+// notifyHousehold) : pas de "notification" dans le payload, donc pas de
+// popup système, juste un réveil silencieux. App ouverte, le JS est prévenu
+// (PushTokenPlugin, événement "sync") et resynchronise. Le snapshot éventuel
+// (JSON déjà entièrement formé côté Worker, worker/src/snapshot.ts : nom de liste, compteurs total/remaining,
 // jusqu'à 20 articles non cochés allégés — moins si la limite de 4 Ko du
 // push l'impose) est stocké tel quel, dans le même format et sous la même
 // clé que WidgetBridgePlugin (mis à jour directement par l'app) — une seule
@@ -17,12 +18,13 @@ import org.json.JSONObject
 class MagoFcmService : FirebaseMessagingService() {
 
     override fun onMessageReceived(remoteMessage: RemoteMessage) {
+        if (remoteMessage.data["type"] == "sync") PushTokenPlugin.notifySync()
         val snapshotJson = remoteMessage.data["snapshot"] ?: return
         val prefs = getSharedPreferences("mago_widget", Context.MODE_PRIVATE)
 
-        // Déconnexion depuis l'app (WidgetBridgePlugin.clearSnapshot) : un push
-        // encore adressé à l'ancien compte (jeton pas encore retiré de
-        // device_tokens, ou déjà en route) ne doit pas réafficher sa liste.
+        // Foyer quitté depuis l'app (WidgetBridgePlugin.clearSnapshot) : un push
+        // encore adressé à cet appareil (déjà en route) ne doit pas réafficher
+        // sa liste.
         // Levé par le prochain aperçu envoyé par l'app connectée.
         if (prefs.getBoolean("signed_out", false)) return
 

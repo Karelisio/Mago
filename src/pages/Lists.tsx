@@ -190,7 +190,7 @@ export function Lists() {
           message={
             toDelete.is_private
               ? 'La liste et tous ses articles seront supprimés définitivement.'
-              : 'La liste et tous ses articles seront supprimés définitivement, y compris pour les personnes avec qui elle est partagée.'
+              : 'La liste et tous ses articles seront supprimés définitivement, pour tout le foyer.'
           }
           confirmLabel={deleting ? 'Suppression…' : 'Supprimer'}
           destructive

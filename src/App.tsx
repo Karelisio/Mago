@@ -2,7 +2,7 @@ import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from './contexts/AuthContext';
 import { usePushRegistration } from './hooks/usePushRegistration';
 import { useWidgetSync } from './hooks/useWidgetSync';
-import { Login } from './pages/Login';
+import { Pairing } from './pages/Pairing';
 import { Lists } from './pages/Lists';
 import { ListDetail } from './pages/ListDetail';
 import { Settings } from './pages/Settings';
@@ -12,7 +12,7 @@ import { Snackbar } from './components/Snackbar';
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { session, loading } = useAuth();
   if (loading) return <p style={{ padding: 24 }}>Chargement…</p>;
-  if (!session) return <Navigate to="/login" replace />;
+  if (!session) return <Navigate to="/pair" replace />;
   return <>{children}</>;
 }
 
@@ -27,7 +27,7 @@ export function App() {
     <div className="app-shell">
       <div className={`app-content ${isGradientRoute ? 'gradient-bg' : ''}`}>
         <Routes>
-          <Route path="/login" element={session ? <Navigate to="/lists" replace /> : <Login />} />
+          <Route path="/pair" element={session ? <Navigate to="/lists" replace /> : <Pairing />} />
           <Route
             path="/lists"
             element={
@@ -52,7 +52,7 @@ export function App() {
               </RequireAuth>
             }
           />
-          <Route path="*" element={<Navigate to={session ? '/lists' : '/login'} replace />} />
+          <Route path="*" element={<Navigate to={session ? '/lists' : '/pair'} replace />} />
         </Routes>
       </div>
       {session && <ImportHost />}

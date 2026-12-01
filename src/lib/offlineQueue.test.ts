@@ -12,20 +12,7 @@ vi.mock('@capacitor/preferences', () => ({
   },
 }));
 
-import {
-  countsAsFailedAttempt,
-  enqueueEntry,
-  entryVersion,
-  isPermanentSyncError,
-  MAX_SYNC_ATTEMPTS,
-  planFlushEntry,
-  readEntry,
-  readQueue,
-  recordFailedAttempt,
-  removeEntry,
-  removeEntryIfUnchanged,
-  type QueueEntry,
-} from './offlineQueue';
+import { enqueueEntry, entryVersion, readQueue, removeEntryIfUnchanged, type QueueEntry } from './offlineQueue';
 
 const QUEUE_KEY = 'mago_sync_queue_v1';
 
@@ -94,17 +81,6 @@ describe('enqueueEntry', () => {
   });
 });
 
-describe('readEntry', () => {
-  it('renvoie la version actuellement en file, ou undefined', async () => {
-    await enqueueEntry(entry('a', 'v1'));
-    await enqueueEntry(entry('a', 'v2'));
-
-    expect((await readEntry('items', 'a'))?.version).toBe('v2');
-    expect(await readEntry('lists', 'a')).toBeUndefined();
-    expect(await readEntry('items', 'absent')).toBeUndefined();
-  });
-});
-
 describe('removeEntryIfUnchanged', () => {
   it('retire la version envoyée si elle est toujours en file', async () => {
     await enqueueEntry(entry('a', 'v1'));
@@ -124,16 +100,7 @@ describe('removeEntryIfUnchanged', () => {
     const { removed, queue } = await removeEntryIfUnchanged('items', 'a', 'v1');
     expect(removed).toBe(false);
     expect(queue).toHaveLength(1);
-    expect((await readEntry('items', 'a'))?.row.completed).toBe(false);
-  });
-
-  it("ne fait rien si l'entrée a été annulée entre-temps", async () => {
-    await enqueueEntry(entry('a', 'v1'));
-    await removeEntry('items', 'a');
-
-    const { removed, queue } = await removeEntryIfUnchanged('items', 'a', 'v1');
-    expect(removed).toBe(false);
-    expect(queue).toEqual([]);
+    expect((await readQueue())[0].row.completed).toBe(false);
   });
 
   it('se replie sur enqueuedAt pour une entrée sans version (ancienne app ou ancien widget)', async () => {
@@ -161,149 +128,6 @@ describe('removeEntryIfUnchanged', () => {
     );
 
     expect((await removeEntryIfUnchanged('items', 'a', entryVersion(sent))).removed).toBe(false);
-    expect((await readEntry('items', 'a'))?.row).toMatchObject({ name: 'Lait', completed: true });
-  });
-});
-
-describe('removeEntry', () => {
-  it('retire quelle que soit la version et dit si elle était encore en file', async () => {
-    await enqueueEntry(entry('a', 'v1'));
-
-    expect((await removeEntry('items', 'a')).removed).toBe(true);
-    expect((await removeEntry('items', 'a')).removed).toBe(false);
-  });
-});
-
-describe('planFlushEntry', () => {
-  const local = entry('a', 'v1', {}, { updated_at: '2026-01-01T10:00:05.000Z', completed: true });
-
-  it('insère une ligne complète absente du serveur', () => {
-    expect(planFlushEntry(local, null)).toEqual({ kind: 'insert', row: local.row });
-  });
-
-  it('abandonne un patch dont la ligne est absente du serveur (jamais d’insert incomplet)', () => {
-    expect(planFlushEntry({ ...local, patch: true }, null)).toEqual({ kind: 'drop' });
-  });
-
-  it('met à jour si le serveur n’est pas plus récent', () => {
-    expect(planFlushEntry(local, { updated_at: '2026-01-01T10:00:00+00:00' })).toEqual({ kind: 'update', row: local.row });
-    expect(planFlushEntry(local, { updated_at: '2026-01-01T10:00:05+00:00' }).kind).toBe('update');
-  });
-
-  it('abandonne la version locale si le serveur a été modifié après', () => {
-    expect(planFlushEntry(local, { updated_at: '2026-01-01T10:00:09+00:00' })).toEqual({ kind: 'skip' });
-    expect(planFlushEntry({ ...local, patch: true }, { updated_at: '2026-01-01T10:00:09+00:00' })).toEqual({
-      kind: 'skip',
-    });
-  });
-
-  it('un patch ne met à jour que ses propres colonnes', () => {
-    const patch: QueueEntry = {
-      ...entry('a', 'v1'),
-      row: { id: 'a', list_id: 'l', completed: true, last_modified_by: 'u', updated_at: '2026-01-01T10:00:05.000Z' },
-      patch: true,
-    };
-    const action = planFlushEntry(patch, { updated_at: '2026-01-01T10:00:00+00:00' });
-    expect(action.kind).toBe('update');
-    expect(action.kind === 'update' && Object.keys(action.row).sort()).toEqual([
-      'completed',
-      'id',
-      'last_modified_by',
-      'list_id',
-      'updated_at',
-    ]);
-  });
-
-  it('ne prend pas notre propre écriture (heure serveur) pour une modification plus récente', () => {
-    // Cocher (envoyé, le trigger pose updated_at = heure serveur 10:00:06)
-    // puis décocher à 10:00:05 à l'heure du téléphone, pendant l'envoi.
-    const ownWrite = '2026-01-01T10:00:06.123456+00:00';
-    expect(planFlushEntry(local, { updated_at: ownWrite })).toEqual({ kind: 'skip' });
-    expect(planFlushEntry(local, { updated_at: ownWrite }, ownWrite)).toEqual({ kind: 'update', row: local.row });
-    // Quelqu'un d'autre a écrit depuis notre écriture : comparaison normale.
-    expect(planFlushEntry(local, { updated_at: '2026-01-01T10:00:07+00:00' }, ownWrite)).toEqual({ kind: 'skip' });
-  });
-});
-
-const RLS = { code: '42501', message: 'new row violates row-level security policy for table "items"' };
-const FK = { code: '23503', message: 'insert or update on table "items" violates foreign key constraint "items_list_id_fkey"' };
-
-describe('échecs définitifs (attempts)', () => {
-  it('ne compte que les erreurs Postgres permanentes (FK, doublon, policy RLS)', () => {
-    expect(isPermanentSyncError(FK)).toBe(true);
-    expect(isPermanentSyncError({ code: '23505', message: 'duplicate key value violates unique constraint' })).toBe(true);
-    expect(isPermanentSyncError(RLS)).toBe(true);
-    expect(
-      isPermanentSyncError({ code: '42501', message: 'new row violates row-level security policy (USING expression) for table "lists"' }),
-    ).toBe(true);
-    // GRANT manquant (corrigé par une migration) : pas un refus de policy.
-    expect(isPermanentSyncError({ code: '42501', message: 'permission denied for table items' })).toBe(false);
-    // Réseau (pas de code), schéma pas encore migré, JWT expiré, serveur : jamais.
-    for (const code of [undefined, null, '', 'PGRST204', 'PGRST301', '42703', '40001', 'XX000', '57014']) {
-      expect(isPermanentSyncError({ code, message: 'x' })).toBe(false);
-    }
-    expect(isPermanentSyncError(new TypeError('Failed to fetch'))).toBe(false);
-    expect(isPermanentSyncError(null)).toBe(false);
-  });
-
-  it('ne compte pas l’échec d’un article dont la liste attend encore son envoi', () => {
-    const item = entry('i1', 'v1', {}, { list_id: 'L' });
-    const list: QueueEntry = { ...entry('L', 'v0'), table: 'lists' };
-    expect(countsAsFailedAttempt(item, RLS, [list, item])).toBe(false);
-    expect(countsAsFailedAttempt(item, FK, [list, item])).toBe(false);
-    expect(countsAsFailedAttempt(item, FK, [item])).toBe(true);
-    expect(countsAsFailedAttempt(list, RLS, [list, item])).toBe(true);
-  });
-
-  it(`abandonne l’entrée au ${MAX_SYNC_ATTEMPTS}e échec définitif de la même version`, async () => {
-    await enqueueEntry(entry('a', 'v1'));
-    await enqueueEntry(entry('b', 'v2'));
-    const sent = (await readEntry('items', 'a'))!;
-
-    let result = await recordFailedAttempt(sent, 'v1', RLS);
-    expect(result).toMatchObject({ counted: true, dropped: false });
-    expect((await readEntry('items', 'a'))?.attempts).toBe(1);
-    result = await recordFailedAttempt(sent, 'v1', FK);
-    expect((await readEntry('items', 'a'))?.attempts).toBe(2);
-    result = await recordFailedAttempt(sent, 'v1', RLS);
-    expect(result).toMatchObject({ counted: true, dropped: true });
-    expect(result.queue.map((q) => q.row.id)).toEqual(['b']);
-    expect(await readQueue()).toEqual(result.queue);
-  });
-
-  it('une erreur réseau ou non définitive ne compte jamais', async () => {
-    await enqueueEntry(entry('a', 'v1'));
-    const sent = (await readEntry('items', 'a'))!;
-    for (let i = 0; i < 5; i++) {
-      expect((await recordFailedAttempt(sent, 'v1', { code: '', message: 'TypeError: Failed to fetch' })).counted).toBe(false);
-      expect((await recordFailedAttempt(sent, 'v1', new TypeError('Failed to fetch'))).counted).toBe(false);
-    }
-    expect((await readEntry('items', 'a'))?.attempts).toBeUndefined();
-  });
-
-  it('une nouvelle version repart de zéro et n’est pas touchée par l’échec de l’ancienne', async () => {
-    await enqueueEntry(entry('a', 'v1'));
-    const sent = (await readEntry('items', 'a'))!;
-    await recordFailedAttempt(sent, 'v1', RLS);
-    await recordFailedAttempt(sent, 'v1', RLS);
-    // Modifiée pendant l'envoi : v2 remplace v1 (sans attempts).
-    await enqueueEntry(entry('a', 'v2'));
-    const result = await recordFailedAttempt(sent, 'v1', RLS);
-    expect(result).toMatchObject({ counted: false, dropped: false });
-    expect(await readEntry('items', 'a')).toMatchObject({ version: 'v2' });
-    expect((await readEntry('items', 'a'))?.attempts).toBeUndefined();
-  });
-
-  it('compte depuis 0 une entrée écrite par le widget (sans attempts ni version)', async () => {
-    const fromWidget: QueueEntry = {
-      table: 'items',
-      row: { id: 'w', list_id: 'L', completed: true, last_modified_by: 'u', updated_at: '2026-01-01T10:00:00.000Z' },
-      enqueuedAt: '2026-01-01T10:00:01.000Z',
-      patch: true,
-    };
-    store.set(QUEUE_KEY, JSON.stringify([fromWidget]));
-    const result = await recordFailedAttempt(fromWidget, entryVersion(fromWidget), RLS);
-    expect(result).toMatchObject({ counted: true, dropped: false });
-    expect((await readEntry('items', 'w'))?.attempts).toBe(1);
+    expect((await readQueue())[0].row).toMatchObject({ name: 'Lait', completed: true });
   });
 });

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useItems } from '../hooks/useItems';
-import { useRealtimeItems } from '../hooks/useRealtimeItems';
 import { useItemCategories } from '../hooks/useCategories';
 import { getLocalPref, setLocalPref } from '../lib/localPref';
 import { formatQuantityInput, parseQuantity } from '../lib/quantity';
@@ -14,7 +13,6 @@ export function ListDetail() {
   const listId = id ?? '';
   const { data: items, isLoading, addItem, editItem, toggleCompleted, clearCheckedItems, refetch, isRefetching } =
     useItems(listId);
-  useRealtimeItems(listId);
   const { data: categories } = useItemCategories();
 
   const [name, setName] = useState('');

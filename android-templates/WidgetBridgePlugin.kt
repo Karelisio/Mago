@@ -7,7 +7,7 @@ import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 
 // Permet à l'app JS d'alimenter directement le cache du widget (ouverture de
-// l'app, changement local, mise à jour temps réel via Supabase Realtime),
+// l'app, changement local ou reçu par la sync),
 // en plus du chemin FCM (MagoFcmService) qui couvre le cas app fermée. Le
 // payload JS (list_id, list_name, user_id, total, remaining, items[]) est
 // stocké tel quel : PluginCall.getData() est déjà un JSONObject (JSObject
@@ -31,11 +31,11 @@ class WidgetBridgePlugin : Plugin() {
         call.resolve()
     }
 
-    // Déconnexion (AuthContext.signOut) : plus d'aperçu, le widget affiche
+    // Foyer quitté (AuthContext.signOut) : plus d'aperçu, le widget affiche
     // son écran d'attente. "signed_out" fait ignorer à MagoFcmService les
-    // push encore adressés à l'ancien compte (jeton FCM pas encore retiré de
-    // device_tokens, hors ligne, ou push déjà en route) jusqu'au prochain
-    // updateSnapshot() d'un compte connecté.
+    // push encore adressés à cet appareil (déjà en route, ou appareil pas
+    // retiré côté Worker faute de réseau) jusqu'au prochain updateSnapshot()
+    // d'un appareil appairé.
     @PluginMethod
     fun clearSnapshot(call: PluginCall) {
         context.getSharedPreferences("mago_widget", Context.MODE_PRIVATE)

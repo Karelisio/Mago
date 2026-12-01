@@ -1,8 +1,8 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  readonly VITE_SUPABASE_URL: string;
-  readonly VITE_SUPABASE_ANON_KEY: string;
+  // URL du Worker Mago, ex. https://mago-api.<compte>.workers.dev
+  readonly VITE_API_URL: string;
   readonly VITE_APP_VERSION?: string;
 }
 

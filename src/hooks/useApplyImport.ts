@@ -1,5 +1,4 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { supabase } from '../lib/supabase';
 import type { ItemRow, ListRow } from '../lib/database.types';
 import { planImport, type ImportPayload, type ImportTarget } from '../lib/externalImport';
 import { LAST_IMPORT_LIST_KEY, setLocalPref } from '../lib/localPref';
@@ -36,7 +35,7 @@ export interface ApplyImportResult {
 // serveur dès que possible.
 export function useApplyImport() {
   const queryClient = useQueryClient();
-  const { enqueue, discard } = useSync();
+  const { enqueue } = useSync();
   const { session } = useAuth();
   const { createList } = useLists();
 
@@ -53,7 +52,7 @@ export function useApplyImport() {
   }
 
   async function applyImport(args: ApplyImportArgs): Promise<ApplyImportResult> {
-    if (!session) throw new Error('Non connecté');
+    if (!session) throw new Error('Appareil non appairé');
     const me = session.user.id;
 
     let createdList: ListRow | null = null;
@@ -87,11 +86,11 @@ export function useApplyImport() {
           note: entry.note,
           recipe_title: entry.recipeTitle,
           completed: false,
-          is_relevant: true,
           added_by: me,
           last_modified_by: me,
           created_at: now,
           updated_at: now,
+          deleted_at: null,
         });
       } else {
         merged.push({
@@ -121,10 +120,9 @@ export function useApplyImport() {
       const addedIds = new Set(added.map((r) => r.id));
       const beforeById = new Map(merged.map((m) => [m.before.id, m.before]));
       patchItems(listId, (items) => items.filter((i) => !addedIds.has(i.id)).map((i) => beforeById.get(i.id) ?? i));
-      // Pas de policy DELETE sur items : retrait "soft" (is_relevant=false),
-      // comme "Vider les articles cochés".
+      // Suppression douce (deleted_at), comme "Vider les articles cochés".
       for (const row of added) {
-        await enqueue('items', { ...row, is_relevant: false, last_modified_by: me, updated_at: at } as unknown as QueueRow);
+        await enqueue('items', { ...row, deleted_at: at, last_modified_by: me, updated_at: at } as unknown as QueueRow);
       }
       for (const { before } of merged) {
         await enqueue('items', { ...before, last_modified_by: me, updated_at: at } as unknown as QueueRow);
@@ -136,25 +134,13 @@ export function useApplyImport() {
         await undoItems();
         return;
       }
+      // Liste créée par l'import : suppression douce via la file (hors ligne
+      // compris), ses articles disparaissent avec elle.
       const list = createdList;
-      const removed = await discard([
-        { table: 'lists', id: list.id },
-        ...added.map((r) => ({ table: 'items' as const, id: r.id })),
-      ]);
-      const reachedServer = !removed.has(list.id);
-      if (reachedServer) {
-        const { error } = navigator.onLine
-          ? await supabase.from('lists').delete().eq('id', list.id)
-          : { error: new Error('hors ligne') };
-        if (error) {
-          // Liste déjà créée côté serveur mais suppression impossible (hors
-          // ligne) : on retire au moins les articles, la liste reste vide.
-          await undoItems();
-          return;
-        }
-      }
+      const at = new Date().toISOString();
       queryClient.setQueryData<ListRow[]>(['lists'], (old) => (old ?? []).filter((l) => l.id !== list.id));
       queryClient.removeQueries({ queryKey: itemsKey(list.id) });
+      await enqueue('lists', { ...list, deleted_at: at, updated_at: at } as unknown as QueueRow);
     }
 
     return { listId, createdList: createdList !== null, count: args.selected.length, undo };

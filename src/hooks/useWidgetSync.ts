@@ -3,27 +3,26 @@ import { Capacitor } from '@capacitor/core';
 import { useAuth } from '../contexts/AuthContext';
 import { useLists } from './useLists';
 import { useItems } from './useItems';
-import { useRealtimeItems } from './useRealtimeItems';
 import { useWidgetListId } from './useWidgetListPref';
 import { WidgetBridge } from '../lib/widgetBridge';
 
-// Alimente le widget directement depuis l'app (ouverture, changement local,
-// temps réel via Supabase Realtime), en plus du chemin FCM (MagoFcmService)
+// Alimente le widget directement depuis l'app (ouverture, changement local
+// ou reçu par la sync), en plus du chemin FCM (MagoFcmService)
 // qui couvre le cas app fermée. Sans ça, un widget tout juste ajouté reste
 // bloqué sur son état "Ouvre l'app pour charger ta liste" tant qu'aucun push
 // n'est encore arrivé. Une seule liste : celle choisie dans Réglages, sinon
 // la plus ancienne (même tri que useLists.ts) — MagoFcmService ignore les
 // push des autres listes d'après le list_id envoyé ici.
 //
-// Même format que le snapshot de notify-item-change/index.ts (chemin FCM,
-// app fermée) : articles non cochés réduits à quelques colonnes (noms
-// Postgres, snake_case, voir WidgetItem), remaining = nombre total
+// Même format que le snapshot du Worker (worker/src/snapshot.ts, chemin
+// FCM, app fermée) : articles non cochés réduits à quelques colonnes (noms
+// de colonnes, snake_case, voir WidgetItem), remaining = nombre total
 // d'articles non cochés. Si un article est coché depuis le widget, le natif
 // met en file un patch dans la queue de sync hors-ligne existante (voir
 // offlineQueue.ts), synchronisée normalement par SyncContext — pas besoin
 // d'un jeton d'accès natif pour écrire depuis le widget.
 //
-// WIDGET_MAX_ITEMS doit rester identique à notify-item-change/index.ts
+// WIDGET_MAX_ITEMS doit rester identique à worker/src/snapshot.ts
 // (chemin FCM, app fermée) et au nombre de lignes de
 // res/layout/widget_list_glance.xml / MagoWidgetProvider.kt (rowIds).
 const WIDGET_MAX_ITEMS = 20;
@@ -40,7 +39,6 @@ export function useWidgetSync() {
   const listId = firstList?.id ?? '';
 
   const { data: items } = useItems(listId);
-  useRealtimeItems(listId);
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform() || !session || !firstList || !items) return;

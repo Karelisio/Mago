@@ -1,22 +1,29 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { App } from '@capacitor/app';
-import { supabase } from '../lib/supabase';
+import { Capacitor } from '@capacitor/core';
+import { api, ApiError } from '../lib/api';
 import {
   readQueue,
-  readEntry,
   enqueueEntry,
-  removeEntry,
   removeEntryIfUnchanged,
   clearQueue,
   entryVersion,
-  planFlushEntry,
-  recordFailedAttempt,
-  MAX_SYNC_ATTEMPTS,
   type QueueEntry,
   type QueueTable,
 } from '../lib/offlineQueue';
+import {
+  applyServerRows,
+  loadStore,
+  pendingKey,
+  putRows,
+  removeRows,
+  STORE_TABLES,
+  type RowOf,
+  type StoreTable,
+} from '../lib/localStore';
 import { logSyncError } from '../lib/syncErrorLog';
+import { PushToken } from '../lib/pushToken';
 import { useAuth } from './AuthContext';
 
 export type SyncStatus = 'synced' | 'pending' | 'offline';
@@ -24,62 +31,54 @@ export type SyncStatus = 'synced' | 'pending' | 'offline';
 interface SyncContextValue {
   status: SyncStatus;
   pendingCount: number;
+  // Écriture locale : cache local mis à jour tout de suite, puis envoi au
+  // Worker via la file hors ligne.
   enqueue: (table: QueueTable, row: QueueEntry['row']) => Promise<void>;
-  discard: (targets: { table: QueueTable; id: string }[]) => Promise<Set<string>>;
+  // Envoie la file puis récupère les changements du foyer. Un appel pendant
+  // une sync en cours renvoie la même promesse (qui refait un passage).
   flush: () => Promise<void>;
   resetQueue: () => Promise<void>;
 }
 
 const SyncContext = createContext<SyncContextValue | undefined>(undefined);
 
-function describeError(err: unknown): string {
-  if (err && typeof err === 'object') {
-    const e = err as { message?: string; code?: string; details?: string; hint?: string };
-    const parts = [e.code, e.message, e.details, e.hint].filter(Boolean);
-    if (parts.length > 0) return parts.join(' — ');
-  }
-  if (err instanceof Error) return err.message;
-  return String(err);
+type Rows = { [T in StoreTable]: RowOf[T][] };
+
+interface SyncResponse {
+  results: ('ok' | 'stale' | 'rejected' | 'missing')[];
+  reasons?: (string | null)[];
+  rows: Rows;
+  conflicts: Rows;
+  cursor: number;
 }
 
-function rowKey(table: QueueTable, id: string) {
-  return `${table}:${id}`;
-}
+// Lot maximal par requête (le Worker en accepte 200).
+const MAX_BATCH = 100;
+// Filet de sécurité si un push FCM se perd : resync périodique app ouverte.
+const POLL_MS = 60_000;
 
 export function SyncProvider({ children }: { children: ReactNode }) {
   const [queue, setQueue] = useState<QueueEntry[]>([]);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
-  // flush() en cours : un appel concurrent reçoit la même promesse (qui
-  // refait un passage complet avant de se terminer), si bien que l'attendre
-  // garantit que tout ce qui pouvait partir est parti (déconnexion).
-  const flushRun = useRef<Promise<void> | null>(null);
-  const pendingFlushRequested = useRef(false);
-  // updated_at renvoyé par nos propres UPDATE, par ligne (voir planFlushEntry).
-  const ownWrites = useRef(new Map<string, string>());
-  // Entrée en cours d'envoi par flush() : discard() attend son issue pour
-  // savoir si elle a atteint le serveur malgré son retrait de la file.
-  const sending = useRef<{ key: string; reachedServer: Promise<boolean> } | null>(null);
+  // Dernière requête au Worker impossible (réseau, serveur injoignable).
+  const [unreachable, setUnreachable] = useState(false);
+  const syncRun = useRef<Promise<void> | null>(null);
+  const syncAgain = useRef(false);
   const queryClient = useQueryClient();
   const { session } = useAuth();
-  // Session courante pour flush(), dont les listeners (online,
-  // appStateChange) gardent la closure du premier rendu. Sans session, les
-  // écritures seraient refusées par RLS (42501) et comptées comme échecs
-  // définitifs : flush() ne tourne donc jamais sans session.
+  // Session courante pour flush(), dont les listeners gardent la closure du
+  // premier rendu. Sans appareil appairé, rien n'est envoyé.
   const sessionRef = useRef(session);
   sessionRef.current = session;
-  const userId = session?.user.id;
+  const memberId = session?.user.id;
 
-  // Démarrage (session restaurée) ou connexion : la file a pu être remplie
-  // avant, par l'app ou par le widget.
+  // Démarrage ou appairage : affichage depuis le cache local (hooks), puis
+  // sync complète en arrière-plan.
   useEffect(() => {
-    readQueue().then((stored) => {
-      setQueue(stored);
-      if (userId && stored.length > 0 && navigator.onLine) {
-        void flush();
-      }
-    });
+    void readQueue().then(setQueue);
+    if (memberId) void flush();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId]);
+  }, [memberId]);
 
   useEffect(() => {
     const onOnline = () => {
@@ -89,215 +88,124 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     const onOffline = () => setIsOnline(false);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void flush();
+    }, POLL_MS);
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      clearInterval(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Retour au premier plan : le widget a pu mettre des coches en file
-  // directement en natif pendant que l'app était en arrière-plan, sans que
-  // rien ne déclenche de flush côté JS.
+  // Retour au premier plan (le widget a pu mettre des coches en file en
+  // natif) et push FCM {type:"sync"} reçu app ouverte.
   useEffect(() => {
-    const listenerPromise = App.addListener('appStateChange', ({ isActive }) => {
+    const appState = App.addListener('appStateChange', ({ isActive }) => {
       if (!isActive) return;
-      void readQueue().then((stored) => {
-        setQueue(stored);
-        if (stored.length > 0 && navigator.onLine) {
-          void flush();
-        }
-      });
+      void readQueue().then(setQueue);
+      void flush();
     });
+    const push = Capacitor.isNativePlatform() ? PushToken.addListener('sync', () => void flush()) : null;
     return () => {
-      void listenerPromise.then((listener) => listener.remove());
+      void appState.then((listener) => listener.remove());
+      void push?.then((listener) => listener.remove());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => {
-    if (isOnline && queue.length > 0) {
-      void flush();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOnline]);
 
   async function enqueue(table: QueueTable, row: QueueEntry['row']) {
+    await putRows(table, [row as unknown as RowOf[typeof table]]);
     const entry: QueueEntry = { table, row, enqueuedAt: new Date().toISOString(), version: crypto.randomUUID() };
-    const next = await enqueueEntry(entry);
-    setQueue(next);
-    if (navigator.onLine) {
-      void flush();
-    }
-  }
-
-  // Retire des écritures encore en attente (jamais envoyées au serveur) ;
-  // renvoie les ids effectivement retirés, pour que l'appelant sache ce qui
-  // avait déjà été synchronisé.
-  async function discard(targets: { table: QueueTable; id: string }[]) {
-    const removed = new Set<string>();
-    for (const { table, id } of targets) {
-      const key = rowKey(table, id);
-      const sendingBefore = sending.current;
-      const result = await removeEntry(table, id);
-      if (!result.removed) continue;
-      // Retirée de la file pendant que flush() l'envoyait : elle n'est
-      // réellement annulée que si cet envoi n'aboutit pas.
-      const inFlight = [sendingBefore, sending.current].find((s) => s?.key === key);
-      if (inFlight && (await inFlight.reachedServer)) continue;
-      removed.add(id);
-    }
-    setQueue(await readQueue());
-    return removed;
+    setQueue(await enqueueEntry(entry));
+    void flush();
   }
 
   function flush(): Promise<void> {
-    if (flushRun.current) {
-      // Un flush tourne déjà : on redemandera un passage complet dès qu'il aura fini,
-      // pour ne jamais perdre silencieusement une entrée arrivée pendant qu'il tournait.
-      pendingFlushRequested.current = true;
-      return flushRun.current;
+    if (syncRun.current) {
+      syncAgain.current = true;
+      return syncRun.current;
     }
-    if (!navigator.onLine || !sessionRef.current) return Promise.resolve();
-    flushRun.current = runFlush();
-    return flushRun.current;
+    if (!sessionRef.current) return Promise.resolve();
+    syncRun.current = runSync().finally(() => {
+      syncRun.current = null;
+    });
+    return syncRun.current;
   }
 
-  async function runFlush() {
-    // Requêtes React Query à rafraîchir, invalidées une seule fois en fin de
-    // flush plutôt qu'après chaque entrée envoyée.
-    const touchedItemLists = new Set<string>();
-    let touchedLists = false;
+  async function runSync() {
+    let changed = false;
     try {
       do {
-        pendingFlushRequested.current = false;
-        const batch = await readQueue();
+        syncAgain.current = false;
+        if (!sessionRef.current) return;
+        const current = await readQueue();
+        const batch = current.slice(0, MAX_BATCH);
+        const { cursor } = await loadStore();
 
-        for (const queued of batch) {
-          if (!navigator.onLine) {
-            setIsOnline(false);
-            return;
-          }
-          if (!sessionRef.current) return;
+        let res: SyncResponse;
+        try {
+          res = await api<SyncResponse>('POST', '/sync', {
+            since: cursor,
+            changes: batch.map((e) => ({ table: e.table, row: e.row, patch: e.patch === true })),
+          });
+          setUnreachable(false);
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 0) setUnreachable(true);
+          else console.error('Sync échouée', err);
+          return;
+        }
 
-          // Relue juste avant l'envoi : depuis la lecture du lot, l'entrée a pu
-          // être annulée (discard) — on la saute — ou remplacée par une version
-          // plus récente, qui est alors celle envoyée.
-          const entry = await readEntry(queued.table, queued.row.id);
-          if (!entry) continue;
-          const key = rowKey(entry.table, entry.row.id);
-          const version = entryVersion(entry);
-          let reachedServer = false;
-          let settle: (reached: boolean) => void = () => undefined;
-          sending.current = { key, reachedServer: new Promise<boolean>((resolve) => (settle = resolve)) };
-
-          try {
-            const { data: serverRow, error: selectError } = await supabase
-              .from(entry.table)
-              .select('updated_at')
-              .eq('id', entry.row.id)
-              .maybeSingle();
-            if (selectError) throw selectError;
-
-            const action = planFlushEntry(entry, serverRow, ownWrites.current.get(key));
-            if (action.kind === 'insert') {
-              // Volontairement pas de .upsert() : un INSERT ... ON CONFLICT DO UPDATE
-              // exige que la policy RLS UPDATE soit aussi satisfaite même quand aucun
-              // conflit n'a lieu. Pour une ligne toute neuve, cette policy dépend d'un
-              // trigger (list_members) qui n'a pas encore tourné → RLS violation
-              // systématique. On sait déjà si la ligne existe grâce au SELECT ci-dessus,
-              // donc on choisit explicitement insert (policy INSERT) ou update
-              // (policy UPDATE) au lieu de laisser Postgres exiger les deux. Pas de
-              // .select() non plus sur l'insert, pour la même raison (RETURNING
-              // soumis à la policy SELECT, qui dépend aussi de list_members).
-              const { error } = await supabase.from(entry.table).insert(action.row);
-              if (error) throw error;
-            } else if (action.kind === 'update') {
-              const { data: written, error } = await supabase
-                .from(entry.table)
-                .update(action.row)
-                .eq('id', entry.row.id)
-                .select('updated_at');
-              if (error) throw error;
-              const writtenAt = written?.[0]?.updated_at as string | undefined;
-              if (writtenAt) ownWrites.current.set(key, writtenAt);
-            } else if (action.kind === 'drop') {
-              console.warn('Sync : patch abandonné, ligne absente du serveur', entry);
-              void logSyncError(
-                entry.table,
-                entry.row.id,
-                'Patch abandonné : ligne absente du serveur',
-                undefined,
-                sessionRef.current?.user.id,
-              );
-            }
-            reachedServer = action.kind !== 'drop';
-
-            const { removed, queue: next } = await removeEntryIfUnchanged(entry.table, entry.row.id, version);
-            setQueue(next);
-            // Remplacée pendant l'envoi : la nouvelle version part au passage suivant.
-            if (!removed && next.some((q) => rowKey(q.table, q.row.id) === key)) {
-              pendingFlushRequested.current = true;
-            }
-
-            if (entry.table === 'items') {
-              const listId = entry.row.list_id as string | undefined;
-              if (listId) touchedItemLists.add(listId);
-            } else {
-              touchedLists = true;
-            }
-          } catch (err) {
-            if (!navigator.onLine) {
-              setIsOnline(false);
-              return;
-            }
-            // On laisse cette entrée en queue pour un futur essai, mais on continue
-            // les autres : une erreur isolée (ex. liste pas encore synchronisée pour
-            // un de ses articles) ne doit pas bloquer le reste de la queue. Une
-            // erreur définitive (FK, RLS…) répétée MAX_SYNC_ATTEMPTS fois fait
-            // abandonner l'entrée (voir recordFailedAttempt).
-            const message = describeError(err);
-            const rowOwnerId = (entry.row.owner_id ?? entry.row.added_by) as string | undefined;
-            console.error('Sync flush failed for entry', entry, err);
-            let dropped = false;
-            try {
-              const result = await recordFailedAttempt(entry, version, err);
-              dropped = result.dropped;
-              setQueue(result.queue);
-            } catch {
-              // File illisible : l'entrée sera simplement retentée.
-            }
-            void logSyncError(
-              entry.table,
-              entry.row.id,
-              dropped ? `Abandonnée après ${MAX_SYNC_ATTEMPTS} échecs : ${message}` : message,
-              rowOwnerId,
-              sessionRef.current?.user.id,
-            );
-          } finally {
-            sending.current = null;
-            settle(reachedServer);
+        // Toute entrée envoyée a reçu une réponse définitive (acceptée, plus
+        // ancienne que le serveur, refusée) : elle quitte la file, sauf si une
+        // version plus récente y a été mise pendant la requête.
+        let remaining = current;
+        const conflictIds = new Set(
+          STORE_TABLES.flatMap((t) => (res.conflicts?.[t] ?? []).map((r) => pendingKey(t, r.id))),
+        );
+        const dropLocal: { table: StoreTable; id: string }[] = [];
+        for (const [i, entry] of batch.entries()) {
+          remaining = (await removeEntryIfUnchanged(entry.table, entry.row.id, entryVersion(entry))).queue;
+          const result = res.results[i];
+          if (result === 'rejected' || result === 'missing') {
+            const reason = res.reasons?.[i] ?? (result === 'missing' ? 'ligne absente du serveur' : 'refusée');
+            void logSyncError(entry.table, entry.row.id, `Refusée par le serveur : ${reason}`, undefined, sessionRef.current?.user.id);
+            // Ligne inconnue du serveur : la copie locale disparaît aussi.
+            if (!conflictIds.has(pendingKey(entry.table, entry.row.id))) dropLocal.push({ table: entry.table, id: entry.row.id });
           }
         }
-      } while (pendingFlushRequested.current);
+        setQueue(remaining);
+
+        const pending = new Set(remaining.map((e) => pendingKey(e.table, e.row.id)));
+        const merged = Object.fromEntries(
+          STORE_TABLES.map((t) => [t, [...(res.rows?.[t] ?? []), ...(res.conflicts?.[t] ?? [])]]),
+        ) as Rows;
+        await applyServerRows(merged, pending, res.cursor);
+        for (const { table, id } of dropLocal) {
+          if (!pending.has(pendingKey(table, id))) await removeRows(table, [id]);
+        }
+        if (batch.length > 0 || STORE_TABLES.some((t) => merged[t].length > 0)) changed = true;
+        if (current.length > batch.length) syncAgain.current = true;
+      } while (syncAgain.current);
     } finally {
-      flushRun.current = null;
-      if (touchedLists) void queryClient.invalidateQueries({ queryKey: ['lists'] });
-      for (const listId of touchedItemLists) {
-        void queryClient.invalidateQueries({ queryKey: ['items', listId] });
+      if (changed) {
+        void queryClient.invalidateQueries({ queryKey: ['lists'] });
+        void queryClient.invalidateQueries({ queryKey: ['items'] });
+        void queryClient.invalidateQueries({ queryKey: ['list_categories'] });
+        void queryClient.invalidateQueries({ queryKey: ['item_categories'] });
       }
     }
   }
 
   async function resetQueue() {
-    const empty = await clearQueue();
-    setQueue(empty);
+    setQueue(await clearQueue());
   }
 
-  const status: SyncStatus = !isOnline ? 'offline' : queue.length > 0 ? 'pending' : 'synced';
+  const status: SyncStatus = !isOnline || unreachable ? 'offline' : queue.length > 0 ? 'pending' : 'synced';
 
   return (
-    <SyncContext.Provider value={{ status, pendingCount: queue.length, enqueue, discard, flush, resetQueue }}>
+    <SyncContext.Provider value={{ status, pendingCount: queue.length, enqueue, flush, resetQueue }}>
       {children}
     </SyncContext.Provider>
   );
