@@ -12,7 +12,7 @@ import kotlin.math.min
 
 // Couleur stable d'un type de liste (ou d'une catégorie) créé à la volée par
 // l'utilisateur : même nom → même ton, sur tous les téléphones et entre l'ancienne
-// appli web et celle-ci (même hash que `src/lib/categoryTone.ts`).
+// appli web et celle-ci (même hash que son `categoryTone.ts`, historique git).
 
 /** Nombre de tons de la palette (ne pas changer : les couleurs de tous les types bougeraient). */
 const val TONE_COUNT = 6

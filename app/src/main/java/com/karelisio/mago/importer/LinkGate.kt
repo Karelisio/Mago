@@ -3,7 +3,7 @@ package com.karelisio.mago.importer
 import java.security.MessageDigest
 
 // Deep links d'import déjà traités, mémorisés d'un lancement à l'autre (port
-// de src/lib/handledLinks.ts). Android recrée l'activité avec son intent
+// de `handledLinks.ts` de l'ancienne appli web). Android recrée l'activité avec son intent
 // d'origine après la mort du processus : sans cette mémoire, un import déjà
 // appliqué l'était une seconde fois (doublons, quantités additionnées deux
 // fois).

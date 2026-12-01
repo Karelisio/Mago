@@ -10,7 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// Port de src/lib/externalImport.test.ts (mêmes entrées, mêmes attentes),
+// Port de `externalImport.test.ts` (ancienne appli web, historique git) (mêmes entrées, mêmes attentes),
 // plus quelques cas propres au port Kotlin (ordre des erreurs, URL).
 
 private const val VALID_PAYLOAD = """{

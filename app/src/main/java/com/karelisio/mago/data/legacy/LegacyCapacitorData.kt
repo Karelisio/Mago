@@ -11,8 +11,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 
 // Lecture pure des données laissées par l'ancienne appli Capacitor dans ses
-// Preferences (valeurs = chaînes JSON brutes) : `src/lib/offlineQueue.ts`
-// (QueueEntry) et `src/contexts/AuthContext.tsx` (mago_device_v1).
+// Preferences (valeurs = chaînes JSON brutes) : `offlineQueue.ts`
+// (QueueEntry) et `AuthContext.tsx` (mago_device_v1), dans l'historique git.
 
 /** Entrée valide de l'ancienne file `mago_sync_queue_v1`. */
 data class LegacyQueueEntry(

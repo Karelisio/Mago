@@ -20,7 +20,7 @@ import kotlinx.serialization.json.JsonPrimitive
 // Imports externes (ex. Mijote, appli de recettes) reçus par deep link :
 //   mago://import?data=<base64url(JSON)>
 // (le payload peut aussi être passé en dernier segment de chemin :
-//   mago://import/<base64url(JSON)>). Port fidèle de src/lib/externalImport.ts
+//   mago://import/<base64url(JSON)>). Port fidèle de `externalImport.ts` (ancienne appli web)
 // (schéma zod v4 compris : mêmes messages, même ordre des erreurs). Tout ce
 // fichier est pur (aucune dépendance Android) — voir ExternalImportTest.
 

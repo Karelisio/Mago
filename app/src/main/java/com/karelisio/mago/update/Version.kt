@@ -9,7 +9,7 @@ internal fun versionParts(tag: String): List<Long> =
 /**
  * [candidate] est-il strictement plus récent que [current] ? Comparaison
  * numérique partie par partie (partie manquante = 0), comme l'ancienne appli
- * (`src/lib/version.ts`) : une release plus ANCIENNE que la version installée
+ * (`version.ts`, historique git) : une release plus ANCIENNE que la version installée
  * n'est jamais proposée. Un tag sans chiffre n'est jamais plus récent.
  */
 fun isNewerVersion(candidate: String, current: String): Boolean {

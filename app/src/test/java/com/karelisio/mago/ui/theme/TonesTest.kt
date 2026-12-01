@@ -7,7 +7,7 @@ import org.junit.Test
 class TonesTest {
     @Test
     fun toneMatchesWebAppHash() {
-        // Valeurs calculées avec `categoryTone()` de src/lib/categoryTone.ts.
+        // Valeurs calculées avec `categoryTone()` de l'ancienne appli web (`categoryTone.ts`, historique git).
         assertEquals(2622602136L, stableHash("Courses"))
         assertEquals(0, categoryTone("Courses"))
         assertEquals(0, categoryTone("Bricolage"))
